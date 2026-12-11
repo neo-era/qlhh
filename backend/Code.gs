@@ -1,7 +1,7 @@
 /** QLHH — máy chủ Apps Script v0.2 (đợt ①: danh mục, giá, NCC, người dùng, góp ý · đợt ②: kho — xem backend/Kho.gs).
- *  Dán chung 1 file với lõi: core/auth.js, idem.js, schema.js, validate.js, perm.js, price.js, stock.js, serial.js (do build.sh ghép).
+ *  Dán chung 1 file với lõi: core/auth.js, idem.js, schema.js, validate.js, perm.js, price.js, stock.js, serial.js, sx.js, bh.js, acc.js (do build.sh ghép).
  *  Thiết kế: QLHH-thiet-ke.md. */
-var VER = '0.5.0';
+var VER = '0.6.0';
 var SESSION_TTL = 10 * 3600;
 
 // ======================= CÀI ĐẶT =======================
@@ -114,6 +114,12 @@ var HANDLERS = {
   'report.bh': reportBH,
   'bh.replaceVoid': function (u, r) { return write(u, r, bhReplaceVoid); },
   'report.loi': reportLoi,
+  'report.theKho': wrapRead(reportTheKho),
+  'report.soChiTiet': wrapRead(reportSoChiTiet),
+  'report.giaVon': wrapRead(reportGiaVon),
+  'report.khoaSo': reportKhoaSo,
+  'period.lockYear': function (u, r) { return write(u, r, periodLockYear); },
+  'period.reopenYear': function (u, r) { return write(u, r, periodReopenYear); },
   'sx.get': sxGet,
   'serial.get': serialGet
 };
@@ -305,7 +311,7 @@ function syncPull(u, req) {
   raw.serials = raw.serials.filter(function (x) { return x.trangThai === 'TRONG_KHO' || x.trangThai === 'HANG_LOI' || (x.trangThai === 'DA_BAN' && tuK[x.key]); });   // để chọn serial khi xuất + tủ đã giao (theo dõi bảo hành)
   var last = {}; raw.templates.forEach(function (t) { if (!last[t.maMau] || t.phienBan > last[t.maMau].phienBan) last[t.maMau] = t; });
   raw.templates = Object.keys(last).sort().map(function (k) { return last[k]; });   // chỉ phiên bản mẫu mới nhất
-  raw.config = { ngayKhoaSo: cfg('ngayKhoaSo'), ngayKhoaMax: cfg('ngayKhoaMax'), maCongTy: congTy() };
+  raw.config = { ngayKhoaSo: cfg('ngayKhoaSo'), ngayKhoaMax: cfg('ngayKhoaMax'), khoaNam: cfg('khoaNam'), maCongTy: congTy() };
   return { version: ver, vouchersCut: cut, data: QPerm.filterForRole(u.vaiTro, u.email, raw), warnings: u.vaiTro === 'QUAN_TRI' ? warnings : [], today: today(), me: { email: u.email, vaiTro: u.vaiTro, hoTen: u.hoTen } };
 }
 function schemaErrors(force) {

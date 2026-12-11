@@ -379,7 +379,7 @@ function kcsOut(k, names) { var x = strip(k); delete x.requestId; x.ketQua = par
 function sxGet(u, req) {
   var so = up(req.soLSX), l = readTable('LenhSX').rows.filter(function (x) { return x.soLSX === so; })[0];
   if (!l) return { ok: false, code: 'NOT_FOUND', error: 'Không có lệnh ' + so };
-  var admin = u.vaiTro === 'QUAN_TRI', t = template(l.maMau, l.phienBan), vs = lsxVouchers(so), heads = cabHeads(), names = userNames();
+  var admin = QPerm.seesPrice(u.vaiTro), t = template(l.maMau, l.phienBan), vs = lsxVouchers(so), heads = cabHeads(), names = userNames();
   var lp = livePxx(), tus = readTable('HoSoTu').rows.filter(function (c) { return c.soLSX === so && (c.trangThai === 'HUY' || heads[c.soPhieuNhap]); }).map(function (c) { var x = strip(c); if (x.soPXX && !lp[x.soPXX]) x.soPXX = ''; return x; }), cost = admin ? cabinetCosts(so) : {};
   if (admin) tus.forEach(function (c) { if (c.trangThai !== 'HUY') c.giaThanh = cost[c.serial]; });
   var ss = {}; tus.forEach(function (c) { ss[c.serial] = 1; });
@@ -408,7 +408,7 @@ function serialGet(u, req) {
     out.kcs = readTable('KiemTraXX').rows.filter(function (k) { return k.serial === q; }).map(function (k) { return kcsOut(k, names); }).sort(function (a, b) { return a.lanKiem - b.lanKiem; });
     var p = hs.soPXX && readTable('PhieuXuatXuong').rows.filter(function (r) { return r.soPXX === hs.soPXX; })[0]; out.pxx = p ? strip(p) : null; if (out.pxx) delete out.pxx.requestId;
     var l = readTable('LenhSX').rows.filter(function (x) { return x.soLSX === hs.soLSX; })[0]; out.lsx = l ? strip(l) : null;
-    if (u.vaiTro === 'QUAN_TRI' && hs.trangThai !== 'HUY') out.giaThanh = cabinetCosts(hs.soLSX)[q];
+    if (QPerm.seesPrice(u.vaiTro) && hs.trangThai !== 'HUY') out.giaThanh = cabinetCosts(hs.soLSX)[q];
   }
   if (typeof bhAugment === 'function') bhAugment(out, sr, hs && hs.trangThai !== 'HUY' ? hs : null);
   return out;

@@ -1,7 +1,7 @@
 /* QLHH core/validate — kiểm & chuẩn hoá dữ liệu nhập. Trả {ok, value, errors{truong:thongBao}}. */
 var QValidate=(function(){
   var CODE=/^[A-Z0-9][A-Z0-9._\-\/]{0,39}$/, EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, PHONE=/^[+0-9][0-9 .\-]{5,19}$/, MST=/^\d{10}(-\d{3})?$/;
-  var ROLES=['XEM','NHAP_LIEU','QUAN_TRI'], FB=['DE_XUAT','LOI_APP','SAI_DU_LIEU','KHAC'];
+  var ROLES=['XEM','NHAP_LIEU','KE_TOAN','QUAN_TRI'], FB=['DE_XUAT','LOI_APP','SAI_DU_LIEU','KHAC'];
   function obj(x){return x&&typeof x==='object'&&!Array.isArray(x);}
   function s(v,max){v=v===undefined||v===null?'':String(v).trim();return max?v.slice(0,max+1):v;}
   function code(v){return s(v).toUpperCase();}
@@ -27,7 +27,8 @@ var QValidate=(function(){
     return done(v,e);
   }
   function group(x){
-    if(!obj(x))return bad();var e={},v={maNhom:code(x.maNhom),ten:s(x.ten),cha:code(x.cha)};
+    if(!obj(x))return bad();var e={},v={maNhom:code(x.maNhom),ten:s(x.ten),cha:code(x.cha),tk:s(x.tk===undefined||x.tk===null?'':String(x.tk))};
+    if(v.tk&&['152','153','155','156'].indexOf(v.tk)<0)e.tk='TK kho: 152, 153, 155 hoặc 156 (để trống = theo nhóm cha)';
     if(!v.maNhom)e.maNhom='Nhập mã nhóm';else if(!CODE.test(v.maNhom))e.maNhom='Mã nhóm không hợp lệ';
     if(!v.ten)e.ten='Nhập tên nhóm';if(v.cha&&v.cha===v.maNhom)e.cha='Nhóm không thể là cha của chính nó';
     return done(v,e);

@@ -64,6 +64,11 @@ var QStock=(function(){
     /* Lệnh sản xuất (soLSX): xv = giá trị linh kiện đã xuất, nq/nv = SL/giá trị thành phẩm đã nhập, tv = giá trị nhập lại.
        Dở dang = xv + chi phí khác (đến ngày) − nv − tv. Nhập TP lấy phần dở dang theo tỷ lệ số tủ còn lại (lần cuối lấy trọn). */
     var Lc=opts.lsx||{},L={};
+    /* Sổ ghi từng dòng (đợt 4A, chỉ khi opts.trace): biến động SL/giá trị toàn công ty (dq, dv) và SL từng kho (k) tại NGÀY HIỆU LỰC — nguồn cho thẻ kho, sổ chi tiết, N-X-T theo kho. */
+    var TR=opts.trace?[]:null;
+    function snap(ma){var s=S(ma),k={};for(var x in s.kho)k[x]=s.kho[x];return {pq:s.pq,pv:s.pv,k:k};}
+    function rec(p,l,ma,b,pos){var s=S(ma),dk={},ks={},x;for(x in s.kho)ks[x]=1;for(x in b.k)ks[x]=1;for(x in ks){var d=(s.kho[x]||0)-(b.k[x]||0);if(d)dk[x]=R(d);}
+      TR.push({soPhieu:p.soPhieu,dong:l.dong,maHang:ma,ngay:pos.ngay,dq:R(s.pq-b.pq),dv:s.pv-b.pv,k:dk});}
     function LS(s){return L[s]||(L[s]={xv:0,nq:0,nv:0,tv:0});}
     function cpTo(s,ngay){return ((Lc[s]&&Lc[s].chiPhi)||[]).reduce(function(a,c){return c.ngay<=ngay?a+money(c.soTien):a;},0);}
     function S(ma){return st[ma]||(st[ma]={pq:0,pv:0,kho:{},last:null,la:0});}
@@ -102,7 +107,7 @@ var QStock=(function(){
         var g=by[p.phieuGoc];if(!g||!T[g.loai])return;var tg=T[g.loai],atGoc=daoMode(p,g,lock)==='GOC';
         var rp={soPhieu:p.soPhieu,ngay:p.ngay,kho:g.kho,khoDen:g.khoDen,loai:'DAO',_rev:g.loai};
         (g.lines||[]).forEach(function(l){
-          var gv=lines[g.soPhieu+'#'+l.dong]||0,v;
+          var gv=lines[g.soPhieu+'#'+l.dong]||0,v,b0=TR&&snap(l.maHang);
           if(g.loai==='CHUYEN_KHO')v=doLine(rp,l,-1);
           else if(g.loai==='KIEM_KE')v=doLine(rp,l,-1,gv);
           else if(g.loai==='CHUYEN_SUA'){   // đảo hàng sửa về: rời kho thường theo giá trị đã nhập, trở lại kho lỗi
@@ -124,11 +129,12 @@ var QStock=(function(){
             else if(g.loai==='NHAP_LAI_SX')x.tv-=v;
             else if(g.loai==='NHAP_TP'&&Lc[g.soLSX]){x.nq-=Q(l.soLuong);x.nv-=gv;}}   // dở dang nhận lại đúng giá gốc; lệch BQ (đảo ở kỳ đã khoá) nằm ở adj → chênh lệch giá vốn
           lines[p.soPhieu+'#'+l.dong]=v;S(l.maHang).last={ngay:p.ngay,stt:Number(p.stt)||0};vguard(l.maHang,rp);
+          if(TR)rec(p,l,l.maHang,b0,e.pos);
         });
         return;
       }
       (p.lines||[]).forEach(function(l){
-        var v,ma=l.maHang;
+        var v,ma=l.maHang,b0=TR&&snap(ma);
         if(p.loai==='CHUYEN_SUA'){   // hàng đã sửa: rời kho lỗi (không giá), vào kho thường theo đơn giá đánh giá
           var qc=Q(l.soLuong),sc=S(ma);sc.kho[p.kho]=(sc.kho[p.kho]||0)-qc;neg(ma,p.kho,p);
           v=loi[p.khoDen]?0:priceVal(l);inn(ma,p.khoDen,qc,v);
@@ -149,12 +155,13 @@ var QStock=(function(){
           var cr3=capOut(ma,p.kho,Q(l.soLuong),gv3,p);v=cr3.v;if(cr3.d)adj[p.soPhieu+'#'+l.dong]=cr3.d;
         }else{v=doLine(p,l,t.dir||1);if(p.loai==='XUAT_SX'&&p.soLSX)LS(p.soLSX).xv+=v;}
         lines[p.soPhieu+'#'+l.dong]=v;S(ma).last={ngay:p.ngay,stt:Number(p.stt)||0};vguard(ma,p);
+        if(TR)rec(p,l,ma,b0,e.pos);
       });
     });
     var ton={};Object.keys(st).forEach(function(ma){var s=st[ma],k={};Object.keys(s.kho).forEach(function(x){k[x]=R(s.kho[x]);});
       ton[ma]={pool:{q:R(s.pq),v:s.pv},kho:k,last:s.last};});
     var lsx={};Object.keys(L).forEach(function(s){var x=L[s];lsx[s]={xv:x.xv,nq:R(x.nq),nv:x.nv,tv:x.tv};});
-    return {ton:ton,lines:lines,errors:errors,adj:adj,lsx:lsx};
+    var res={ton:ton,lines:lines,errors:errors,adj:adj,lsx:lsx};if(TR)res.trace=TR;return res;
   }
 
   // ---------- kiểm phiếu (không cần lịch sử) ----------
@@ -367,9 +374,10 @@ var QStock=(function(){
     function add(m,sign,q,v,lo){var r=R0(m);if(sign>0){r.nhapQ+=q;r.nhapV+=v;}else{r.xuatQ+=q;r.xuatV+=v;}   // theoLoai: số lượng/giá trị theo loại phiếu (phiếu đảo trừ vào loại của phiếu gốc)
       var x=r.theoLoai[lo]||(r.theoLoai[lo]={q:0,v:0});x.q+=q;x.v+=v;}
     function kOf(x){return x.loai==='CHUYEN_SUA'?x.khoDen:x.kho;}   // hàng sửa về: kho tính giá vốn là kho đến
+    var adjBy={};Object.keys(all.adj).forEach(function(k){var i=k.lastIndexOf('#');(adjBy[k.slice(0,i)]=adjBy[k.slice(0,i)]||[]).push(k);});   // chỉ mục theo số phiếu (đợt 4A: tránh quét mọi điều chỉnh cho từng phiếu)
     act.forEach(function(p){
       var d=effDate(p,by,lock);if(d<from||d>to)return;var t=T[p.loai];if(!t||p.loai==='CHUYEN_KHO')return;
-      Object.keys(all.adj).forEach(function(k){if(k.indexOf(p.soPhieu+'#')!==0)return;var dg=Number(k.split('#')[1]),src=p.loai==='DAO'?by[p.phieuGoc]:p,ln=src&&(src.lines||[]).filter(function(x){return Number(x.dong)===dg;})[0];if(ln)R0(ln.maHang).dcV+=all.adj[k];});
+      (adjBy[p.soPhieu]||[]).forEach(function(k){var dg=Number(k.split('#').pop()),src=p.loai==='DAO'?by[p.phieuGoc]:p,ln=src&&(src.lines||[]).filter(function(x){return Number(x.dong)===dg;})[0];if(ln)R0(ln.maHang).dcV+=all.adj[k];});
       if(p.loai==='DAO'){var g=by[p.phieuGoc];if(!g||g.loai==='CHUYEN_KHO'||!T[g.loai])return;
         (g.lines||[]).forEach(function(l){if(loi[kOf(g)])return;var v=all.lines[p.soPhieu+'#'+l.dong]||0;
           if(g.loai==='KIEM_KE'){var dd=Q(l.slThucTe)-Q(l.slSoSach);add(l.maHang,dd>0?1:-1,-Math.abs(dd),-v,dd>0?'KIEM_KE_THUA':'KIEM_KE_THIEU');}

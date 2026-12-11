@@ -505,7 +505,7 @@ function voucherList(u, req) {
 function voucherGet(u, req) {
   var h = loadVoucher(String(req.soPhieu || '').trim());
   if (!h || ['HOAN_TAT'].indexOf(h.trangThai) < 0) return { ok: false, code: 'NOT_FOUND', error: 'Không có phiếu ' + req.soPhieu };
-  var head = strip(h); delete head.lines; if (u.vaiTro !== 'QUAN_TRI') delete head.tongTien;
+  var head = strip(h); delete head.lines; if (!QPerm.seesPrice(u.vaiTro)) delete head.tongTien;
   return { phieu: head, lines: QPerm.filterLines(u.vaiTro, h.lines) };
 }
 
@@ -531,7 +531,7 @@ function snapshotAt(x, raw) {
   var reopen = '';
   var snaps = readTable('SoDuKhoaSo').rows;
   readTable('LichSuKhoaSo').rows.forEach(function (e) {   // chỉ lần lùi ĐÃ CÓ HIỆU LỰC (đã chốt lại tại ngày mới sau thời điểm lùi); lệnh lùi chết giữa chừng không tính
-    if (e.loai !== 'LUI' || !(e.ngayMoi < x) || String(e.thoiGian) <= reopen) return;
+    if ((e.loai !== 'LUI' && e.loai !== 'MO_NAM') || !(e.ngayMoi < x) || String(e.thoiGian) <= reopen) return;
     if (snaps.some(function (r) { return r.ngayKhoa === e.ngayMoi && String(r.thoiGian) >= String(e.thoiGian); })) reopen = String(e.thoiGian); });
   var rows = snaps.filter(function (r) { return r.ngayKhoa === x && (raw || String(r.thoiGian) > reopen); }); if (!rows.length) return null;
   var last = rows.reduce(function (mx, r) { return String(r.thoiGian) > mx ? String(r.thoiGian) : mx; }, ''), out = {};
@@ -558,17 +558,20 @@ var LYDO_MIN = 10;
 /** Khoá sổ CHỈ TIẾN: dọn phiếu dở, tính lại mọi dòng kỳ mở cho khớp, chặn nếu còn tồn âm, lưu số dư chốt.
  *  Lùi ngày khoá: Quản trị ghi lý do (≥ 10 ký tự), chốt lại số dư tại ngày mới; trong lúc lùi, chỉ Quản trị ghi phiếu ngày ≤ ngày khoá cao nhất.
  *  Mở khoá toàn bộ chỉ khi chưa từng chốt số dư. Mọi lần đổi ghi LichSuKhoaSo TRƯỚC khi đổi ngày khoá. */
-function periodLock(u, req, logs) {
+function periodLock(u, req, logs, opt) {   // opt (đợt 4A): {tag: 'KHOA_NAM' | 'MO_NAM' ghi vào LichSuKhoaSo, ignoreYear: bỏ chặn năm đã khoá (mở lại năm), quiet: không ghi nhật ký riêng}
+  opt = opt || {};
   var d = String(req.ngay || ''), lyDo = String(req.lyDo || '').trim().slice(0, 300), old = cfg('ngayKhoaSo'), mx = cfg('ngayKhoaMax') || old, rid = String(req.requestId);
   if (d && !QValidate.isoDate(d)) throw fail('VALIDATION', 'Ngày khoá sổ không hợp lệ', { ngay: 'YYYY-MM-DD' });
   if (d && d >= today()) throw fail('VALIDATION', 'Chỉ khoá sổ đến trước hôm nay', { ngay: 'Chọn ngày đã qua' });
   var act = { KHOA: 'period.lock', LUI: 'period.reopen', MO: 'period.unlock', CHOT: 'period.snapshot' };
-  var ev = readTable('LichSuKhoaSo').rows.filter(function (e) { return e.requestId === rid; })[0];
-  if (ev && cfg('ngayKhoaSo') === ev.ngayMoi && (ev.loai === 'MO' || ev.loai === 'LUI' || snapshotAt(ev.ngayMoi))) {   // gửi lại sau khi đã xong: bảo đảm có nhật ký
-    if (!prevLog(req)) logs.push({ action: act[ev.loai], doiTuong: 'CauHinh', id: 'ngayKhoaSo', truoc: { ngay: ev.ngayCu }, sau: { ngay: ev.ngayMoi, lyDo: ev.lyDo || undefined, lapLai: true } });
+  var ev = readTable('LichSuKhoaSo').rows.filter(function (e) { return e.requestId === rid; })[0], evK = ev ? kind(ev.loai) : '';
+  if (ev && cfg('ngayKhoaSo') === ev.ngayMoi && (evK === 'MO' || evK === 'LUI' || snapshotAt(ev.ngayMoi))) {   // gửi lại sau khi đã xong: bảo đảm có nhật ký
+    if (!opt.quiet && !prevLog(req)) logs.push({ action: act[evK], doiTuong: 'CauHinh', id: 'ngayKhoaSo', truoc: { ngay: ev.ngayCu }, sau: { ngay: ev.ngayMoi, lyDo: ev.lyDo || undefined, lapLai: true } });
     return { ngayKhoaSo: ev.ngayMoi, lapLai: true };
   }
-  var loai = ev ? ev.loai : !d ? 'MO' : d === old ? 'CHOT' : old && d < old ? 'LUI' : 'KHOA';
+  var loai = ev ? evK : !d ? 'MO' : d === old ? 'CHOT' : old && d < old ? 'LUI' : 'KHOA';
+  var ky = opt.ignoreYear ? '' : cfg('khoaNam');   // đợt 4A: năm đã khoá chỉ mở lại bằng "Mở lại năm" (Quản trị, lý do ≥ 20 ký tự, xác nhận)
+  if (ky && (loai === 'MO' || loai === 'LUI') && (!d || d < ky + '-12-31')) throw fail('PERIOD_LOCKED', 'Năm ' + ky + ' đã khoá — không lùi khoá về trước 31/12/' + ky + '. Cần sửa số năm ' + ky + ' thì Quản trị dùng "Mở lại năm" (ghi lý do ≥ 20 ký tự)', { ngay: 'Sau 31/12/' + ky });
   if (loai === 'CHOT' && snapshotAt(d)) return { ngayKhoaSo: d };
   if (loai === 'MO' && readTable('SoDuKhoaSo').rows.length) throw fail('VALIDATION', 'Đã có số dư chốt — không mở khoá toàn bộ; chọn ngày lùi khoá về (vd cuối kỳ cần sửa − 1 ngày)', { ngay: 'Chọn ngày' });
   if ((loai === 'MO' || loai === 'LUI') && lyDo.length < LYDO_MIN) throw fail('VALIDATION', (d ? 'Lùi ngày khoá sổ về ' + d : 'Mở khoá sổ') + ' (đang khoá đến ' + old + ') phải ghi lý do (ít nhất ' + LYDO_MIN + ' ký tự)', { lyDo: 'Ghi rõ lý do, ai yêu cầu' });
@@ -592,7 +595,7 @@ function periodLock(u, req, logs) {
       if (pm) lech = lech.concat(balDiff(pm, bm.bal).map(function (z) { z.ngayKhoa = mx; return z; }));
     }
     if (lech.length && lyDo.length < LYDO_MIN) throw fail('VALIDATION', 'Khoá lại ngày ' + d + ': ' + lech.length + ' số dư khác lần chốt trước — ghi lý do (ít nhất ' + LYDO_MIN + ' ký tự) để xác nhận', lech.slice(0, 50));
-    if (!ev) appendBlock('LichSuKhoaSo', [{ thoiGian: nowIso(), email: u.email, loai: loai, ngayCu: old, ngayMoi: d, lyDo: lyDo, soDuLech: lech.length, requestId: rid, bam: b.bal['#DONG|#'].ghiChu }]);
+    if (!ev) appendBlock('LichSuKhoaSo', [{ thoiGian: nowIso(), email: u.email, loai: opt.tag || loai, ngayCu: old, ngayMoi: d, lyDo: lyDo, soDuLech: lech.length, requestId: rid, bam: b.bal['#DONG|#'].ghiChu }]);
     var t = nowIso(), mkRows = function (bb, dd) { return Object.keys(bb.bal).sort().map(function (k) { var x = bb.bal[k]; return { ngayKhoa: dd, maHang: x.maHang, kho: x.kho, soLuong: x.soLuong, giaTri: x.giaTri, thoiGian: t, ghiChu: x.ghiChu || '' }; }); };
     var rows = (bm ? mkRows(bm, mx) : []).concat(mkRows(b, d));
     appendBlock('SoDuKhoaSo', rows); res.soDuChot = rows.length; res.daoGoc = daoGoc(d);
@@ -601,7 +604,7 @@ function periodLock(u, req, logs) {
   var mxc = cfg('ngayKhoaMax');
   if (loai === 'KHOA' && d >= mx) { if (mxc !== d) setCfg('ngayKhoaMax', d); } else if (old && old > mxc) setCfg('ngayKhoaMax', old);   // lùi khoá: nhớ ngày khoá cao nhất
   if (loai === 'KHOA' && d < mx) res.dangMoLai = mx;
-  logs.push({ action: act[loai], doiTuong: 'CauHinh', id: 'ngayKhoaSo', truoc: { ngay: old }, sau: { ngay: d, lyDo: lyDo || undefined, soDuChot: res.soDuChot || undefined, lechLanTruoc: lech.length || undefined, tinhLai: res.tinhLai || undefined } });
+  if (!opt.quiet) logs.push({ action: act[loai], doiTuong: 'CauHinh', id: 'ngayKhoaSo', truoc: { ngay: old }, sau: { ngay: d, lyDo: lyDo || undefined, soDuChot: res.soDuChot || undefined, lechLanTruoc: lech.length || undefined, tinhLai: res.tinhLai || undefined } });
   return res;
 }
 /** So số dư các ngày đã khoá gần nhất (tối đa 12 ngày, ≤ ngày khoá hiện hành) với bộ chốt còn hiệu lực. */
@@ -629,8 +632,11 @@ function stockRebuild(u, req, logs) {
 function reportNxt(u, req) {
   var from = String(req.from || ''), to = String(req.to || '');
   if (!QValidate.isoDate(from) || !QValidate.isoDate(to) || from > to) return { ok: false, code: 'VALIDATION', error: 'Kỳ báo cáo không hợp lệ' };
-  var o = stockOpts(), all = loadVouchers(null), items = mapBy(readTable('HangHoa').rows, 'maHang');
-  return { from: from, to: to, rows: QStock.nxt(all.vouchers, from, to, o).map(function (r) { var it = items[r.maHang] || {}; r.ten = it.ten || ''; r.dvt = it.dvt || ''; return r; }) };
+  var o = stockOpts(), all = loadVouchers(null), items = mapBy(readRO('HangHoa').rows, 'maHang'), tkOf = QAcc.tkMap(readRO('HangHoa').rows, readRO('NhomHang').rows, readRO('MauSanPham').rows);
+  var nm = function (r) { var it = items[r.maHang] || {}; r.ten = it.ten || ''; r.dvt = it.dvt || ''; r.tk = tkOf(r.maHang); return r; };
+  var rows = QStock.nxt(all.vouchers, from, to, o).map(nm);   // đợt 4A: + TK kho từng mã, tổng theo TK (kèm 154 dở dang), theo kho
+  var wip = QSX.wipReport(all.vouchers, o, from, to);
+  return { from: from, to: to, rows: rows, theoTk: QAcc.nxtTk(rows, tkOf, wip), theoKho: QAcc.nxtKho(QAcc.ledger(all.vouchers, o), from, to).map(nm) };
 }
 
 // ---------- danh mục đợt ② ----------

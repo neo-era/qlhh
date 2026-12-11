@@ -26,7 +26,7 @@ function lamps() {
 
 // ---------- D4-3 vai trò Kế toán ----------
 test('D4-3 Kế toán: chỉ đọc — mọi lệnh ghi bị chặn, thấy giá vốn / giá nhập / tổng tiền / giá trị kho; Xem & Nhập liệu vẫn không thấy', () => {
-  const x = withKT(built());
+  const x = withKT(built()); x.W('price.add', { price: { maHang: 'VO', loai: 'NHAP', maNCC: 'NCC1', gia: 3100000, tuNgay: '2026-11-01' } });
   const writes = QPerm.ACT.QUAN_TRI.filter(a => !/^report\.|^sync\.|^auth\.|^voucher\.(get|list)$|^sx\.get$|^serial\.get$|^feedback\.add$/.test(a));
   assert.ok(writes.length >= 30, 'đủ lệnh ghi');
   for (const a of writes) assert.equal(x.P(a, {}, x.kt).code, 'FORBIDDEN', a);
@@ -129,12 +129,12 @@ test('D4-6b setup() nối cột NhomHang.tk vào sheet cũ, dữ liệu cũ gi�
 // ---------- D4-7 giá vốn theo khách / công trình ----------
 test('D4-7 giá vốn theo khách hàng / công trình = xuất bán + xuất công trình − khách trả (± đảo), khớp N-X-T theo loại', () => {
   const x = withKT(plant());
-  x.W('customer.upsert', { isNew: true, customer: { maKH: 'HCM', ten: 'Khách HCM' } });
+  x.W('customer.upsert', { isNew: true, customer: { maKH: 'HCM', ten: 'Khách HCM' } }); x.W('project.upsert', { isNew: true, project: { maCongTrinh: 'Q1', ten: 'Đường Q1', maKH: 'HCM' } });
   VW(x, { loai: 'NHAP_MUA', ngay: '2026-11-01', kho: 'KHO', maNCC: 'NCC1', lines: [{ maHang: 'DEN', soLuongCT: 20, gia: 45000 }] }, x.s);
   const px = VW(x, { loai: 'XUAT_BAN', ngay: '2026-11-03', kho: 'KHO', maKH: 'TN', maCongTrinh: 'PDG', lines: [{ maHang: 'DEN', soLuongCT: 3 }] });
   VW(x, { loai: 'XUAT_CONG_TRINH', ngay: '2026-11-04', kho: 'KHO', maKH: 'TN', maCongTrinh: 'PDG', lines: [{ maHang: 'DEN', soLuongCT: 2 }] });
   VW(x, { loai: 'KHACH_TRA', ngay: '2026-11-05', kho: 'KHO', phieuGoc: px, lyDo: 'Trả 1', lines: [{ maHang: 'DEN', soLuongCT: 1, dongGoc: 1 }] });
-  const p2 = VW(x, { loai: 'XUAT_BAN', ngay: '2026-11-06', kho: 'KHO', maKH: 'HCM', lines: [{ maHang: 'DEN', soLuongCT: 4 }] });
+  const p2 = VW(x, { loai: 'XUAT_BAN', ngay: '2026-11-06', kho: 'KHO', maKH: 'HCM', maCongTrinh: 'Q1', lines: [{ maHang: 'DEN', soLuongCT: 4 }] });
   x.W('voucher.reverse', { phieuGoc: p2, ngay: '2026-11-07', lyDo: 'Huỷ đơn hàng HCM' });
   const g = x.W('report.giaVon', { from: '2026-11-01', to: '2026-11-30' }, x.kt);
   const tn = g.rows.find(r => r.maKH === 'TN' && r.maCongTrinh === 'PDG');
@@ -150,9 +150,9 @@ test('D4-7 giá vốn theo khách hàng / công trình = xuất bán + xuất c�
 function year() {
   const x = withKT(plant());
   VW(x, { loai: 'NHAP_MUA', ngay: '2025-12-10', kho: 'KHO', maNCC: 'NCC1', lines: [{ maHang: 'DEN', soLuongCT: 10, gia: 45000 }, { maHang: 'VO', soLuongCT: 2, gia: 3200000 }] }, x.s);
-  const p1 = VW(x, { loai: 'XUAT_BAN', ngay: '2025-12-11', kho: 'KHO', maKH: 'TN', lines: [{ maHang: 'DEN', soLuongCT: 2 }] });
+  const p1 = VW(x, { loai: 'XUAT_BAN', ngay: '2025-12-11', kho: 'KHO', maKH: 'TN', maCongTrinh: 'PDG', lines: [{ maHang: 'DEN', soLuongCT: 2 }] });
   const d1 = x.W('voucher.reverse', { phieuGoc: p1, ngay: '2025-12-12', lyDo: 'Xuất nhầm mã' }).soPhieu;
-  VW(x, { loai: 'XUAT_BAN', ngay: '2026-01-05', kho: 'KHO', maKH: 'TN', lines: [{ maHang: 'DEN', soLuongCT: 1 }] });
+  VW(x, { loai: 'XUAT_BAN', ngay: '2026-01-05', kho: 'KHO', maKH: 'TN', maCongTrinh: 'PDG', lines: [{ maHang: 'DEN', soLuongCT: 1 }] });
   return { ...x, p1, d1 };
 }
 const evs = x => x.a.sheets.LichSuKhoaSo.d.slice(1).map(r => r[col('LichSuKhoaSo', 'loai')]);

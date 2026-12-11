@@ -14,7 +14,8 @@ test(`D4-1 ${N} tủ: stock.rebuild, report.bh, report.nxt, sync.pull nhanh (< $
   const bh = timed(x, 'report.bh', { from: '2026-01-01', to: '2026-12-10' }); console.log(`# report.bh: ${bh.ms} ms, ${bh.d.rows.length} dòng, tủ còn BH ${bh.d.tuConBH}`);
   assert.equal(bh.d.tuConBH, N); assert.ok(bh.d.rows.length > 0);
   const nxt = timed(x, 'report.nxt', { from: '2026-01-01', to: '2026-12-10' }); console.log(`# report.nxt: ${nxt.ms} ms`);
+  const acc = [['report.theKho', { maHang: 'CONT', kho: 'KHO' }], ['report.soChiTiet', { maHang: 'CONT' }], ['report.giaVon', {}], ['report.wip', {}]].map(([a, o]) => { const r = timed(x, a, { from: '2026-01-01', to: '2026-12-10', ...o }); console.log(`# ${a}: ${r.ms} ms`); return [a, r.ms]; });
   const sp = Date.now(); const p = x.a.post({ action: 'sync.pull', session: x.s }); const spm = Date.now() - sp; assert.equal(p.ok, true); console.log(`# sync.pull: ${spm} ms`);
   const v = Date.now(); x.W('voucher.create', { voucher: { loai: 'XUAT_BAN', ngay: '2026-12-10', kho: 'KHO', maKH: 'TN', maCongTrinh: 'PDG', lines: [{ maHang: 'CONT', soLuongCT: 1 }] } }); const vm = Date.now() - v; console.log(`# voucher.create (đường nhanh): ${vm} ms`);
-  for (const [n, ms] of [['rebuild1', r1.ms], ['rebuild2', r2.ms], ['report.bh', bh.ms], ['report.nxt', nxt.ms], ['sync.pull', spm], ['voucher.create', vm]]) assert.ok(ms < LIMIT, n + ' ' + ms + ' ms');
+  for (const [n, ms] of [['rebuild1', r1.ms], ['rebuild2', r2.ms], ['report.bh', bh.ms], ['report.nxt', nxt.ms], ['sync.pull', spm], ['voucher.create', vm], ...acc]) assert.ok(ms < LIMIT, n + ' ' + ms + ' ms');
 });

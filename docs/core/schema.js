@@ -3,7 +3,7 @@ var QSchema=(function(){
   var SHEETS={
     HangHoa:{key:'maHang',cols:['maHang','ten','nhom','quyCach','dvt','hang','xuatXu','quanLySerial','thangBH','tonToiThieu','giaBan','giaVon','anhUrl','taiLieuUrl','trangThai','capNhat'],
       num:['thangBH','tonToiThieu','giaBan','giaVon'],bool:['quanLySerial'],text:['maHang','nhom']},
-    NhomHang:{key:'maNhom',cols:['maNhom','ten','cha'],text:['maNhom','cha']},
+    NhomHang:{key:'maNhom',cols:['maNhom','ten','cha','tk'],text:['maNhom','cha','tk']},   // đợt 4A: tk = TK kho (152/153/155/156), nhóm con kế thừa
     NhaCungCap:{key:'maNCC',cols:['maNCC','ten','mst','diaChi','lienHe','dienThoai','email','ghiChu','trangThai'],text:['maNCC','mst','dienThoai']},
     BangGia:{key:'id',cols:['id','maHang','loai','maNCC','gia','tuNgay','ghiChu','nguoiTao','thoiGian','requestId'],num:['gia'],text:['id','maHang','maNCC','tuNgay','requestId']},
     NguoiDung:{key:'email',cols:['email','hoTen','vaiTro','trangThai','ngayTao'],text:['email']},
