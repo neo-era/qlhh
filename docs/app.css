@@ -304,3 +304,15 @@ ul.conlist li .btn{min-height:44px}
 /* đợt 3 vòng 1: nút chỉ hiện trên điện thoại (thanh .top bị ẩn) */
 .monly{display:none}.mrow{gap:8px;flex-wrap:wrap;margin:0 0 10px}
 @media (max-width:899px),(orientation:landscape) and (max-height:520px){.monly{display:flex}}
+
+/* đợt 4A: báo cáo kế toán, kho lỗi dạng thẻ trên điện thoại */
+.rpbar{padding:12px 14px;margin-bottom:12px}.rpbar .chips{margin:0 0 8px}
+.rprow{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0 12px;align-items:end}
+.rpact{display:flex;gap:8px;flex-wrap:wrap}
+.rpout table tr.grp td{background:var(--acc-soft,#eef2f7)}
+.rpout details summary{cursor:pointer}
+.loicards{display:none}
+.loicard{border:1px solid var(--line,#d0d7de);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.loicard .kv{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;margin-top:4px}.loicard .kv>span{color:var(--mut,#667085);flex:none}
+.loicard .kv>b,.loicard .kv>small{text-align:right;overflow-wrap:anywhere;min-width:0}
+@media (max-width:600px){.loitbl{display:none}.loicards{display:block}}
