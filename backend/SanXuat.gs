@@ -41,9 +41,9 @@ function lsxVouchers(so) {
 }
 function lsxMas(so) { var m = {}; lsxVouchers(so).forEach(function (h) { h.lines.forEach(function (l) { m[l.maHang] = 1; }); }); return Object.keys(m); }
 /** Hồ sơ tủ hợp lệ = phiếu nhập TP của nó đã HOÀN TẤT và chưa đảo (chặn "tủ ma" của phiếu ghi dở). */
-function cabHeads() { var m = {}; readTable('Phieu').rows.forEach(function (h) { if (h.loai === 'NHAP_TP' && h.trangThai === 'HOAN_TAT' && !h.daDao) m[h.soPhieu] = 1; }); return m; }
+function cabHeads() { var m = {}; readRO('Phieu').rows.forEach(function (h) { if (h.loai === 'NHAP_TP' && h.trangThai === 'HOAN_TAT' && !h.daDao) m[h.soPhieu] = 1; }); return m; }
 /** PXX còn hiệu lực theo số. Hồ sơ tủ chỉ coi là "đã có PXX" khi số đó có dòng PXX PHAT_HANH (lệnh phát hành chết giữa chừng để lại số treo → bỏ qua). */
-function livePxx() { var m = {}; readTable('PhieuXuatXuong').rows.forEach(function (p) { if (p.trangThai === 'PHAT_HANH') m[p.soPXX] = p; }); return m; }
+function livePxx() { var m = {}; readRO('PhieuXuatXuong').rows.forEach(function (p) { if (p.trangThai === 'PHAT_HANH') m[p.soPXX] = p; }); return m; }
 function cabOK(c, heads) { return c && c.trangThai !== 'HUY' && !!heads[c.soPhieuNhap]; }
 /** Trạng thái lệnh: MOI → DANG_LAP → CHO_KIEM_TRA (đủ tủ) → HOAN_TAT (đủ tủ, tất cả đạt KCS). HUY giữ nguyên. Chỉ đọc đầu phiếu. */
 function lsxRefresh(so) {

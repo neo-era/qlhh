@@ -367,9 +367,10 @@ var QStock=(function(){
     function add(m,sign,q,v,lo){var r=R0(m);if(sign>0){r.nhapQ+=q;r.nhapV+=v;}else{r.xuatQ+=q;r.xuatV+=v;}   // theoLoai: số lượng/giá trị theo loại phiếu (phiếu đảo trừ vào loại của phiếu gốc)
       var x=r.theoLoai[lo]||(r.theoLoai[lo]={q:0,v:0});x.q+=q;x.v+=v;}
     function kOf(x){return x.loai==='CHUYEN_SUA'?x.khoDen:x.kho;}   // hàng sửa về: kho tính giá vốn là kho đến
+    var adjBy={};Object.keys(all.adj).forEach(function(k){var i=k.lastIndexOf('#');(adjBy[k.slice(0,i)]=adjBy[k.slice(0,i)]||[]).push(k);});   // chỉ mục theo số phiếu (đợt 4A: tránh quét mọi điều chỉnh cho từng phiếu)
     act.forEach(function(p){
       var d=effDate(p,by,lock);if(d<from||d>to)return;var t=T[p.loai];if(!t||p.loai==='CHUYEN_KHO')return;
-      Object.keys(all.adj).forEach(function(k){if(k.indexOf(p.soPhieu+'#')!==0)return;var dg=Number(k.split('#')[1]),src=p.loai==='DAO'?by[p.phieuGoc]:p,ln=src&&(src.lines||[]).filter(function(x){return Number(x.dong)===dg;})[0];if(ln)R0(ln.maHang).dcV+=all.adj[k];});
+      (adjBy[p.soPhieu]||[]).forEach(function(k){var dg=Number(k.split('#').pop()),src=p.loai==='DAO'?by[p.phieuGoc]:p,ln=src&&(src.lines||[]).filter(function(x){return Number(x.dong)===dg;})[0];if(ln)R0(ln.maHang).dcV+=all.adj[k];});
       if(p.loai==='DAO'){var g=by[p.phieuGoc];if(!g||g.loai==='CHUYEN_KHO'||!T[g.loai])return;
         (g.lines||[]).forEach(function(l){if(loi[kOf(g)])return;var v=all.lines[p.soPhieu+'#'+l.dong]||0;
           if(g.loai==='KIEM_KE'){var dd=Q(l.slThucTe)-Q(l.slSoSach);add(l.maHang,dd>0?1:-1,-Math.abs(dd),-v,dd>0?'KIEM_KE_THUA':'KIEM_KE_THIEU');}

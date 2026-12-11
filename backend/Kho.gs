@@ -2,7 +2,7 @@
  *  Dùng lõi đã test: core/stock.js (QStock), core/serial.js (QSerial). Ghép sau Code.gs bởi build.sh. */
 
 // ---------- cấu hình & đọc ----------
-function cfg(k) { var r = readTable('CauHinh').rows.filter(function (x) { return x.key === k; })[0]; return r ? String(r.value) : ''; }   // đọc qua bộ đệm
+function cfg(k) { var r = readRO('CauHinh').rows.filter(function (x) { return x.key === k; })[0]; return r ? String(r.value) : ''; }   // đọc qua bộ đệm
 function setCfg(k, v) { var r = findByKey('CauHinh', k); putRow('CauHinh', { key: k, value: String(v) }, r && r._row); }
 function stockOpts() {
   var kho = readTable('Kho').rows;
@@ -119,10 +119,10 @@ function refreshTotals(sos) {
   return n;
 }
 function updateCost(ton, mas) {
-  var tb = readTable('HangHoa'), items = tb.rows, s = sheet('HangHoa'), cols = QSchema.SHEETS.HangHoa.cols, ch = false;
-  if (items.some(function (it) { var t = mas.indexOf(it.maHang) >= 0 && ton[it.maHang]; return t && t.pool.q > 0 && Math.round(t.pool.v / t.pool.q) !== it.giaVon; })) guardTable('HangHoa');
+  var tb = readTable('HangHoa'), items = tb.rows, s = sheet('HangHoa'), cols = QSchema.SHEETS.HangHoa.cols, ch = false, inM = {}; mas.forEach(function (m) { inM[m] = 1; });
+  if (items.some(function (it) { var t = inM[it.maHang] && ton[it.maHang]; return t && t.pool.q > 0 && Math.round(t.pool.v / t.pool.q) !== it.giaVon; })) guardTable('HangHoa');
   items.forEach(function (it) {
-    if (mas.indexOf(it.maHang) < 0) return; var t = ton[it.maHang]; if (!t) return;
+    if (!inM[it.maHang]) return; var t = ton[it.maHang]; if (!t) return;
     var g = t.pool.q > 0 ? Math.round(t.pool.v / t.pool.q) : it.giaVon;
     if (g !== it.giaVon) { var x = strip(it); x.giaVon = g; s.getRange(it._row, 1, 1, cols.length).setValues([QSchema.toRow('HangHoa', x)]); it.giaVon = g; ch = true; }
   });
@@ -139,7 +139,7 @@ function markPending(so, info) {
   var v = JSON.stringify(info || {}); if (v.length > 8000) v = JSON.stringify({ loai: info.loai, phieuGoc: info.phieuGoc });   // giới hạn 9 KB/giá trị; mã hàng đọc lại từ dòng phiếu
   props().setProperty('pend:' + so, v); vers()['pend:' + so] = v;
 }
-function clearPending(so) { props().deleteProperty('pend:' + so); if (VERS) delete VERS['pend:' + so]; }
+function clearPending(so) { props().deleteProperty('pend:' + so); if (VERS) delete VERS['pend:' + so]; COMMITTED = true; }   // xoá dấu = 1 phiếu đã ghi TRỌN (hoặc phiếu dở đã dọn xong) → lệnh lỗi sau đó vẫn tăng dataVersion
 function pendingList() { return Object.keys(vers()).filter(function (k) { return k.indexOf('pend:') === 0; }).map(function (k) { return k.slice(5); }); }
 function pendingInfo(so) { try { return JSON.parse(vers()['pend:' + so] || '{}'); } catch (e) { return {}; } }
 
@@ -177,7 +177,7 @@ function cleanOne(so, logs) {
     var mas = (info.mas || []).concat(readTable('ChiTietPhieu').rows.filter(function (l) { return l.soPhieu === so; }).map(function (l) { return l.maHang; }));
     if (info.loai === 'DAO' && info.phieuGoc) { var g = loadVoucher(info.phieuGoc); if (g) { mas = mas.concat(g.lines.map(function (l) { return l.maHang; })); if (g.daDao) setVoucherState(g.soPhieu, g.trangThai, { daDao: false }); } }
     if (mas.length) rebuildFor(uniq(mas));   // dòng phiếu không có đầu phiếu bị bỏ qua khi tính → TonKho, giá vốn về đúng
-    clearPending(so);
+    clearPending(so); CLEANED = true;
     logs.push({ action: 'voucher.orphan', doiTuong: 'Phieu', id: so, truoc: { trangThai: h ? h.trangThai : 'CHUA_GHI_DAU_PHIEU' }, sau: { trangThai: 'LOI_GHI' } });
   }
 }
@@ -186,9 +186,10 @@ function cleanupFull(logs, full) {
     var hd = {}; readTable('Phieu').rows.forEach(function (p) { hd[p.soPhieu] = 1; });
     var orf = uniq(readTable('ChiTietPhieu').rows.map(function (l) { return l.soPhieu; }).concat(readTable('LichSuSerial').rows.map(function (l) { return l.soPhieu; }), readTable('HoSoTu').rows.filter(function (c) { return c.trangThai !== 'HUY'; }).map(function (c) { return c.soPhieuNhap; })).filter(function (so) { return so && !hd[so]; }));
     var lsAll = readTable('LichSuSerial').rows, lastOf = {}; lsAll.forEach(function (h, i) { lastOf[h.key] = i; });
+    var bySo = {}; lsAll.forEach(function (h, i) { (bySo[h.soPhieu] = bySo[h.soPhieu] || []).push(i); });
     orf.forEach(function (so) {
       var sk = mapBy(readTable('Serial').rows, 'key'), ss = sheet('Serial'), scol = QSchema.SHEETS.Serial.cols, rv = false;
-      lsAll.forEach(function (h, i) { if (h.soPhieu !== so || lastOf[h.key] !== i) return;   // chỉ khi phiếu dở là lần dịch chuyển CUỐI của serial (không có phiếu nào dùng lại serial sau nó)
+      (bySo[so] || []).forEach(function (i) { var h = lsAll[i]; if (lastOf[h.key] !== i) return;   // chỉ khi phiếu dở là lần dịch chuyển CUỐI của serial (không có phiếu nào dùng lại serial sau nó)
         var c = sk[h.key]; if (!c || c.trangThai !== h.to) return;
         var x = strip(c); x.trangThai = h.from || 'HUY'; x.kho = h.from ? h.khoTu : ''; x.capNhat = nowIso(); ss.getRange(c._row, 1, 1, scol.length).setValues([QSchema.toRow('Serial', x)]); rv = true; });
       if (rv) dirty('Serial');

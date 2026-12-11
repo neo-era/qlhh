@@ -56,12 +56,12 @@ test('D4-3 Kế toán: chỉ đọc — mọi lệnh ghi bị chặn, thấy gi�
 test('D4-2 lệnh lỗi (nghiệp vụ / chết giữa chừng) không tăng dataVersion; lệnh sau dọn phiếu dở và tăng', () => {
   const x = plant(); x.buy('2026-11-01', 1);
   const v0 = ver(x);
-  assert.equal(V(x, { loai: 'XUAT_BAN', ngay: '2026-11-02', kho: 'KHO', lines: [{ maHang: 'DEN', soLuongCT: 999 }] }).ok, false);
+  assert.equal(V(x, { loai: 'XUAT_BAN', ngay: '2026-11-02', kho: 'KHO', maKH: 'TN', maCongTrinh: 'PDG', lines: [{ maHang: 'DEN', soLuongCT: 999 }] }).ok, false);
   assert.equal(ver(x), v0, 'lỗi nghiệp vụ');
   const sh = x.a.sheets.Phieu, orig = sh.appendRow; sh.appendRow = function () { sh.appendRow = orig; throw new Error('mất kết nối giữa chừng'); };
-  const r = V(x, { loai: 'XUAT_BAN', ngay: '2026-11-02', kho: 'KHO', lines: [{ maHang: 'DEN', soLuongCT: 2 }] });
+  const r = V(x, { loai: 'XUAT_BAN', ngay: '2026-11-02', kho: 'KHO', maKH: 'TN', maCongTrinh: 'PDG', lines: [{ maHang: 'DEN', soLuongCT: 2 }] });
   assert.equal(r.code, 'INTERNAL'); assert.equal(ver(x), v0, 'chết sau khi ghi dòng phiếu, trước đầu phiếu');
-  VW(x, { loai: 'XUAT_BAN', ngay: '2026-11-02', kho: 'KHO', lines: [{ maHang: 'DEN', soLuongCT: 1 }] });
+  VW(x, { loai: 'XUAT_BAN', ngay: '2026-11-02', kho: 'KHO', maKH: 'TN', maCongTrinh: 'PDG', lines: [{ maHang: 'DEN', soLuongCT: 1 }] });
   assert.equal(ver(x), v0 + 1);
   assert.ok(sh.d.some(r => r[col('Phieu', 'trangThai')] === 'LOI_GHI'), 'phiếu dở đã dọn');
   assert.equal(tonK(x, 'DEN', 'KHO'), 4);

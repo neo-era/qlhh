@@ -199,7 +199,7 @@ var TABLES = { items: 'HangHoa', groups: 'NhomHang', suppliers: 'NhaCungCap', pr
    - ghi sheet → cấp phiên bản mới (DIRTY), đẩy lên ScriptProperties TRƯỚC khi nhả khoá (kể cả khi lỗi) → không lệnh nào đọc phải bản cũ;
    - ghi xong cả bảng (TonKho, HangHoa) → đặt luôn bản mới vào bộ đệm (write-through) để lệnh sau khỏi đọc lại;
    - sheet bị sửa tay ngoài app: bộ đệm sống tối đa 10 phút; "Tính lại tồn" luôn đọc thẳng sheet (FRESH). */
-var MEMO = {}, PROF = [], DIRTY = {}, WT = {}, VERS = null, FRESH = false, WROTE = false, VERIFIED = {};
+var MEMO = {}, PROF = [], DIRTY = {}, WT = {}, VERS = null, FRESH = false, WROTE = false, VERIFIED = {}, OKW = false, COMMITTED = false;
 var CACHE_T = ['HangHoa', 'NhomHang', 'NhaCungCap', 'BangGia', 'Kho', 'QuyDoiDVT', 'KhachHang', 'CongTrinh', 'TonKho', 'CauHinh', 'MauSanPham', 'LenhSX', 'ChiPhiLSX', 'HoSoTu', 'LapDat', 'PhieuBaoHanh'];
 function mark(l) { PROF.push([l, Date.now()]); }
 function newVer() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -239,15 +239,24 @@ function writeThrough(n, rows) {
   cachePutT(n, DIRTY[n], MEMO[n]); WT[n] = true;
 }
 function cloneT(t) { return { rows: t.rows.map(function (r) { var c = {}; for (var k in r) c[k] = r[k]; return c; }), warnings: t.warnings }; }
-function readTable(n) {
-  if (MEMO[n]) return cloneT(MEMO[n]);
-  if (cachedT(n) && !DIRTY[n] && !FRESH) { var t = cacheGetT(n); if (t) { MEMO[n] = t; mark('cache ' + n); return cloneT(t); } }
+function readTable(n) { return cloneT(loadT(n)); }
+/** Bảng trong bộ nhớ của lệnh, KHÔNG sao chép (đợt 4A — hiệu năng): chỉ dùng ở chỗ CHỈ ĐỌC (báo cáo, chỉ mục); muốn sửa đối tượng thì dùng readTable. */
+function readRO(n) { return loadT(n); }
+function loadT(n) {
+  if (MEMO[n]) return MEMO[n];
+  if (cachedT(n) && !DIRTY[n] && !FRESH) { var t = cacheGetT(n); if (t) { MEMO[n] = t; mark('cache ' + n); return t; } }
   MEMO[n] = QSchema.toObjects(n, sheet(n).getDataRange().getValues()); mark('read ' + n); VERIFIED[n] = true;
   if (cachedT(n) && !DIRTY[n]) {
     var v = vers()['ver:' + n]; if (!v) { v = newVer(); props().setProperty('ver:' + n, v); VERS['ver:' + n] = v; }
     cachePutT(n, v, MEMO[n]);
   }
-  return cloneT(MEMO[n]);
+  return MEMO[n];
+}
+/** Chỉ mục dựng 1 lần mỗi lệnh từ các bảng `ns` (đọc không sao chép); tự dựng lại khi một bảng nguồn vừa được ghi (MEMO đổi đối tượng). */
+function memoIdx(name, ns, build) {
+  var src = ns.map(readRO), x = MEMO['#' + name];
+  if (x && x.src.length === src.length && x.src.every(function (t, i) { return t === src[i]; })) return x.v;
+  var v = build.apply(null, src); MEMO['#' + name] = { src: src, v: v }; return v;
 }
 function readTail(n, k) { var key = n + '#tail' + k; if (MEMO[n]) { var t = MEMO[n], rows = t.rows.slice(-k); return cloneT({ rows: rows, warnings: t.warnings }); } if (!MEMO[key]) { MEMO[key] = readTail0(n, k); mark('tail ' + n); } return cloneT(MEMO[key]); }
 function readTail0(n, k) {
@@ -319,7 +328,7 @@ function write(u, req, fn, pre) {
   var t0 = Date.now(); mark('lock');
   // CÓ KHOÁ RỒI: bỏ mọi thứ đã đọc/nhớ trước khi có khoá (tiến trình khác có thể vừa ghi) — đọc lại phiên bản bảng từ ScriptProperties.
   // Dữ liệu chuẩn bị ngoài khoá (ctx) chỉ là danh mục đã kiểm; mọi số liệu dùng để GHI đều đọc lại trong khoá.
-  MEMO = {}; VERS = null;
+  MEMO = {}; VERS = null; OKW = false; COMMITTED = false;
   try {
     var se = schemaErrors(false); mark('schema');
     if (se.length) return { ok: false, code: 'SCHEMA', error: 'Sheet sai cấu trúc: ' + se[0].sheet + ' – ' + se[0].msg, fields: se };
@@ -345,13 +354,14 @@ function write(u, req, fn, pre) {
       res = QIdem.once(store, u.email, req.requestId, body);
     }
     mark('request+');
-    if (res.ok) { res.code = 'OK'; res.lockMs = Date.now() - t0; }
+    if (res.ok) { OKW = true; res.code = 'OK'; res.lockMs = Date.now() - t0; }
     return res;
   } catch (err) {
     if (err && err.qlhh) return err.qlhh;
     throw err;
   } finally {   // đã ghi (kể cả khi lỗi giữa chừng): đẩy hết lệnh ghi xuống sheet RỒI mới tăng phiên bản dữ liệu; phiên bản bảng lên TRƯỚC khi nhả khoá
-    try { if (WROTE) { SpreadsheetApp.flush(); mark('flush'); bumpVersion(); } } finally { try { flushVers(); } finally { lock.releaseLock(); } }
+    // đợt 4A: lệnh THẤT BẠI giữa chừng (chưa tới điểm chốt) không tăng dataVersion; đã ghi trọn ≥ 1 phiếu / dọn xong phiếu dở (COMMITTED) thì vẫn tăng
+    try { if (WROTE) { SpreadsheetApp.flush(); mark('flush'); if (OKW || COMMITTED) bumpVersion(); } } finally { try { flushVers(); } finally { lock.releaseLock(); } }
   }
 }
 /* Tra requestId đã xử lý: bộ đệm trước (lần gửi lại thường trong vài giây), rồi đọc 300 dòng cuối của Request trong 1 lần gọi

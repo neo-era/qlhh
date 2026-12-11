@@ -15,32 +15,47 @@ function bhResolve(q, key) {
 /** Lần xuất khỏi kho hiện hành {ngay, soPhieu}: phiếu xuất (bán / công trình / BH) còn hiệu lực đã đưa serial sang DA_BAN gần nhất.
  *  Bỏ qua phiếu đảo (đảo phiếu khách trả → chu kỳ của lần bán gốc tiếp tục) và phiếu trả khách hàng đã sửa (hàng của khách, bảo hành theo lần bán gốc). */
 function bhXuatCalc(key) {
-  var ph = mapBy(readTable('Phieu').rows.filter(function (h) { return h.trangThai === 'HOAN_TAT' && !h.daDao; }), 'soPhieu'), best = { ngay: '', soPhieu: '' };
-  readTable('LichSuSerial').rows.forEach(function (h) { var p = h.key === key && h.to === 'DA_BAN' && ph[h.soPhieu]; if (p && p.loai !== 'TRA_KHACH_SUA' && p.loai !== 'DAO' && (p.ngay > best.ngay || (p.ngay === best.ngay && Number(p.stt) > Number(best.stt || 0)))) best = { ngay: p.ngay, soPhieu: p.soPhieu, stt: p.stt }; });
-  return { ngay: best.ngay, soPhieu: best.soPhieu };
+  var b = exitIdx()[key]; return b ? { ngay: b.ngay, soPhieu: b.soPhieu } : { ngay: '', soPhieu: '' };
 }
+/** Chỉ mục lần xuất hiện hành theo khoá serial — dựng 1 lần mỗi lệnh (đợt 4A: trước đây quét toàn bộ Phieu + LichSuSerial cho TỪNG tủ). */
+function exitIdx() {
+  return memoIdx('exit', ['Phieu', 'LichSuSerial'], function (P, L) {
+    var ph = {}, m = {}; P.rows.forEach(function (h) { if (h.trangThai === 'HOAN_TAT' && !h.daDao) ph[h.soPhieu] = h; });
+    L.rows.forEach(function (h) { var p = h.to === 'DA_BAN' && ph[h.soPhieu]; if (!p || p.loai === 'TRA_KHACH_SUA' || p.loai === 'DAO') return; var b = m[h.key];
+      if (!b || p.ngay > b.ngay || (p.ngay === b.ngay && Number(p.stt) > Number(b.stt || 0))) m[h.key] = { ngay: p.ngay, soPhieu: p.soPhieu, stt: p.stt }; });
+    return m;
+  });
+}
+/** Hồ sơ tủ còn hiệu lực có lần xuất, theo khoá (bản đầu tiên như trước). */
+function cabXIdx() { return memoIdx('cabx', ['HoSoTu'], function (H) { var m = {}; H.rows.forEach(function (x) { if (x.trangThai !== 'HUY' && x.phieuXuat && !m[x.key]) m[x.key] = x; }); return m; }); }
 function bhXuat(key, sr) {
   if (!sr || sr.trangThai !== 'DA_BAN') return { ngay: '', soPhieu: '' };
-  var c = readTable('HoSoTu').rows.filter(function (x) { return x.key === key && x.trangThai !== 'HUY' && x.phieuXuat; })[0];
+  var c = cabXIdx()[key];
   return c ? { ngay: c.ngayXuat, soPhieu: c.phieuXuat } : bhXuatCalc(key);
 }
 /** Ghi lần xuất hiện hành lên hồ sơ tủ sau mỗi phiếu/phiếu đảo có serial tủ (đọc nhanh cho danh sách & sync). */
 function cabExitSync(keys) {
   var want = {}; keys.forEach(function (k) { want[k] = 1; });
-  var cabs = readTable('HoSoTu').rows.filter(function (c) { return want[c.key] && c.trangThai !== 'HUY'; }); if (!cabs.length) return;
-  var sk = mapBy(readTable('Serial').rows, 'key'), ch = [];
+  var cabs = readRO('HoSoTu').rows.filter(function (c) { return want[c.key] && c.trangThai !== 'HUY'; }); if (!cabs.length) return;
+  var sk = mapBy(readRO('Serial').rows, 'key'), ch = [];
   cabs.forEach(function (c) { var s = sk[c.key], x = s && s.trangThai === 'DA_BAN' ? bhXuatCalc(c.key) : { ngay: '', soPhieu: '' };
-    if (String(c.ngayXuat || '') !== x.ngay || String(c.phieuXuat || '') !== x.soPhieu) { c.ngayXuat = x.ngay; c.phieuXuat = x.soPhieu; ch.push(c); } });
+    if (String(c.ngayXuat || '') !== x.ngay || String(c.phieuXuat || '') !== x.soPhieu) { var y = strip(c); y._row = c._row; y.ngayXuat = x.ngay; y.phieuXuat = x.soPhieu; ch.push(y); } });
   putMany('HoSoTu', ch);
 }
 /** Số tháng BH mặc định: mẫu tủ → mã hàng → 12. */
 function bhThang(sr, hs, it) {
-  if (hs) { var t = template(hs.maMau, hs.phienBan); if (t && t.thangBH !== '' && t.thangBH !== undefined) return Number(t.thangBH); }
+  if (hs) { var t = tplBH(hs.maMau, hs.phienBan); if (t && t.thangBH !== '' && t.thangBH !== undefined) return Number(t.thangBH); }
   return it && it.thangBH !== '' && it.thangBH !== undefined && it.thangBH !== null ? Number(it.thangBH) : 12;
 }
 /** Lịch sử lắp đặt của chu kỳ giao x = {ngay, soPhieu} (bỏ dòng đã huỷ). */
+/** Mẫu tủ theo mã + phiên bản (phiên bản cao nhất khi không ghi phiên bản) — chỉ đọc, chỉ mục 1 lần mỗi lệnh. */
+function tplBH(maMau, ver) {
+  var m = memoIdx('tpl', ['MauSanPham'], function (M) { var o = {}; M.rows.forEach(function (t) { o[t.maMau + '|' + Number(t.phienBan)] = t; var l = o[t.maMau + '|*']; if (!l || Number(t.phienBan) >= Number(l.phienBan)) o[t.maMau + '|*'] = t; }); return o; });
+  return m[maMau + '|' + (ver ? Number(ver) : '*')] || null;
+}
+function ldIdx() { return memoIdx('ld', ['LapDat'], function (L) { var m = {}; L.rows.forEach(function (r) { (m[r.key] = m[r.key] || []).push(r); }); return m; }); }
 function bhHist(key, x) {
-  return readTable('LapDat').rows.filter(function (r) { return r.key === key && !r.lyDoHuy && (!x || (r.phieuXuat ? r.phieuXuat === x.soPhieu : (!r.ngayXuat || r.ngayXuat === x.ngay))); }).map(strip);
+  return (ldIdx()[key] || []).filter(function (r) { return r.key === key && !r.lyDoHuy && (!x || (r.phieuXuat ? r.phieuXuat === x.soPhieu : (!r.ngayXuat || r.ngayXuat === x.ngay))); }).map(strip);
 }
 function bhInfo(key, sr, hs, it) {
   var x = bhXuat(key, sr), live = !!x.soPhieu, hist = live ? bhHist(key, x) : [], cur = QBH.current(hist, bhThang(sr, hs, it));
@@ -367,7 +382,7 @@ function reportBH(u, req) {
   var from = String(req.from || ''), to = String(req.to || '');
   if (!QValidate.isoDate(from) || !QValidate.isoDate(to) || from > to) return { ok: false, code: 'VALIDATION', error: 'Kỳ báo cáo không hợp lệ' };
   // phiếu xuất BH / sửa giữ nguyên ở kỳ của nó (kể cả đã đảo); phiếu đảo là dòng ÂM tại ngày hiệu lực (GOC = ngày phiếu gốc, NGAY = ngày phiếu đảo) — như N-X-T, không sửa kỳ đã khoá
-  var tks = readTable('PhieuBaoHanh').rows, tk = mapBy(tks, 'soPBH'), all = readTable('Phieu').rows.filter(function (h) { return h.trangThai === 'HOAN_TAT'; }), xb = mapBy(all.filter(function (h) { return h.loai === 'XUAT_BH' || h.loai === 'XUAT_SUA'; }), 'soPhieu');
+  var tks = readRO('PhieuBaoHanh').rows, tk = mapBy(tks, 'soPBH'), all = readRO('Phieu').rows.filter(function (h) { return h.trangThai === 'HOAN_TAT'; }), xb = mapBy(all.filter(function (h) { return h.loai === 'XUAT_BH' || h.loai === 'XUAT_SUA'; }), 'soPhieu');
   var row = function (h, g, ngay, gt) { var t = tk[g.soCTGoc] || {}; return { soPhieu: h.soPhieu, ngay: ngay, soPBH: g.soCTGoc, loai: g.loai === 'XUAT_SUA' ? 'THU_TIEN' : 'BAO_HANH', serialTu: t.serialTu || '', serial: t.serial || '', maHang: t.serialTu ? '' : t.maHang || '', soLuong: t.soLuong || '',
     tinhTrangBH: t.tinhTrangBH || '', nguyenNhan: t.nguyenNhan || '', thienChi: t.thienChi || '', giaTri: gt, dao: h !== g ? true : undefined, phieuGoc: h !== g ? g.soPhieu : undefined }; };
   var rows = [];
@@ -376,8 +391,8 @@ function reportBH(u, req) {
     var g = h.loai === 'DAO' && xb[h.phieuGoc]; if (!g) return; var nd = h.hieuLuc === 'GOC' ? g.ngay : h.ngay;
     if (nd >= from && nd <= to) rows.push(row(h, g, nd, -(Number(h.tongTien) || 0)));
   });
-  var con = 0, sk = mapBy(readTable('Serial').rows, 'key'), heads = cabHeads();
-  readTable('HoSoTu').rows.forEach(function (c) { if (!cabOK(c, heads) || !sk[c.key] || sk[c.key].trangThai !== 'DA_BAN') return;
+  var con = 0, sk = mapBy(readRO('Serial').rows, 'key'), heads = cabHeads();
+  readRO('HoSoTu').rows.forEach(function (c) { if (!cabOK(c, heads) || !sk[c.key] || sk[c.key].trangThai !== 'DA_BAN') return;
     var cur = QBH.current(bhHist(c.key, bhXuat(c.key, sk[c.key])), bhThang(sk[c.key], c, null)); if (cur && cur.hanBH && cur.hanBH >= to && cur.ngayBanGiao <= to) con++; });
   var sua = tks.filter(function (t) { return ['HOAN_THANH', 'TU_CHOI', 'DONG_KHACH_TRA'].indexOf(t.trangThai) >= 0 && Number(t.phiSua) > 0 && t.ngayDong >= from && t.ngayDong <= to; });   // doanh thu sửa: theo ngày đóng phiếu (hoàn thành; từ chối / khách trả tủ mà đã làm và thu phí)
   var sum = function (l) { return rows.reduce(function (a, r) { return r.loai === l ? a + r.giaTri : a; }, 0); };
