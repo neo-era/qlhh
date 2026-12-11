@@ -966,7 +966,7 @@
   function rptDoc(o) {
     const co = S.co;
     return `<div class="pv"><div class="pv-h"><div><b>${esc(co.tenDay || co.ten)}</b><br>${esc(co.diaChi || '')}${co.mst ? '<br>MST: ' + esc(co.mst) : ''}</div>${o.mau ? `<div class="pv-r"><b>${esc(o.mau)}</b><br><i style="font-size:9.5pt">${esc(QAcc.TT133)}</i></div>` : ''}</div>
-      <h1>${o.title}</h1><p class="c">${o.sub || ''}</p>${o.body}
+      <h1>${esc(o.title)}</h1><p class="c">${esc(o.sub || '')}</p>${o.body}
       <p class="pv-date">${ngayVN()}</p><div class="pv-sign">${(o.signs || ['Người ghi sổ', 'Kế toán trưởng', 'Giám đốc']).map(x => `<div><b>${x}</b><br><i>(Ký, họ tên${x === 'Giám đốc' ? ', đóng dấu' : ''})</i></div>`).join('')}</div>
       <p class="pv-foot">In từ QLHH v${VER} · ${esc(S.user.email)} (${esc(ROLE[S.user.vaiTro] || '')})</p></div>`;
   }
@@ -980,7 +980,7 @@
         ${R.map(r => `<tr><td class="mono">${esc(r.tk)}</td><td>${esc(r.ten || QAcc.TK_TEN[r.tk] || '')}</td><td class="n">${num(r.soMa)}</td><td class="n">${num(r.dauV)}</td><td class="n">${num(r.nhapV)}</td><td class="n">${num(r.xuatV)}</td><td class="n">${num(r.cuoiV)}</td><td class="n">${r.dcV ? num(r.dcV) : ''}</td></tr>`).join('')}
         <tr><td></td><td><b>Cộng</b></td><td></td>${['dauV', 'nhapV', 'xuatV', 'cuoiV'].map(k => `<td class="n"><b>${num(tot(k))}</b></td>`).join('')}<td class="n"><b>${tot('dcV') ? num(tot('dcV')) : ''}</b></td></tr></tbody></table>`;
       return { html: tbl('') + '<p class="mut" style="font-size:12.5px">TK 154: dở dang lệnh sản xuất (nhập = linh kiện + chi phí, xuất = nhập thành phẩm). TK kho của mã theo nhóm hàng (Nhóm hàng → TK kho).</p>', print: rptDoc({ title: 'BÁO CÁO NHẬP – XUẤT – TỒN THEO TÀI KHOẢN', sub: kyTxt(d.from, d.to), body: tbl('pv-t') }),
-        xls: R.map(r => ({ 'TK': r.tk, 'Tên TK': r.ten || QAcc.TK_TEN[r.tk] || '', 'Số mã': r.soMa, 'Đầu kỳ': r.dauV, 'Nhập': r.nhapV, 'Xuất': r.xuatV, 'Cuối kỳ': r.cuoiV, 'Điều chỉnh GV 632': r.dcV })), name: `NXT_TK_${d.from}_${d.to}` };
+        xls: R.map(r => ({ 'TK': r.tk, 'Tên TK': r.ten || QAcc.TK_TEN[r.tk] || '', 'Số mã': r.soMa, 'Đầu kỳ': r.dauV, 'Nhập': r.nhapV, 'Xuất': r.xuatV, 'Cuối kỳ': r.cuoiV, 'Điều chỉnh GV 632': r.dcV, ...Object.fromEntries(Object.keys(r.theoLoai || {}).sort().map(k => [loaiTen(k) + ' GT', r.theoLoai[k].v])) })), name: `NXT_TK_${d.from}_${d.to}` };
     }
     if (RP.mode === 'kho') {
       const ks = [...new Set(d.theoKho.map(r => r.kho))], loi = k => ((S.data.warehouses || []).find(w => w.maKho === k) || {}).loai === 'HANG_LOI';
@@ -990,7 +990,7 @@
             + (loi(k) ? '' : `<tr><td></td><td><b>Cộng ${esc(khoName(k))}</b></td><td></td>${['dauV', 'nhapV', 'xuatV', 'cuoiV'].map(f => `<td></td><td class="n"><b>${num(s(f))}</b></td>`).join('')}</tr>`); }).join('')}</tbody></table>`;
       return { html: tbl('') + '<p class="mut" style="font-size:12.5px">Giá vốn bình quân tính chung toàn công ty; giá trị theo kho = giá trị các phiếu tại kho đó (chuyển kho mang theo giá trị lúc chuyển). Số chuẩn là tổng toàn công ty.</p>',
         print: rptDoc({ title: 'BÁO CÁO NHẬP – XUẤT – TỒN THEO KHO', sub: kyTxt(d.from, d.to), body: tbl('pv-t') }), land: true,
-        xls: d.theoKho.map(r => ({ 'Kho': khoName(r.kho), 'Mã hàng': r.maHang, 'Tên hàng': r.ten, 'ĐVT': r.dvt, 'Đầu SL': r.dauQ, 'Đầu GT': r.dauV, 'Nhập SL': r.nhapQ, 'Nhập GT': r.nhapV, 'Xuất SL': r.xuatQ, 'Xuất GT': r.xuatV, 'Cuối SL': r.cuoiQ, 'Cuối GT': r.cuoiV })), name: `NXT_Kho_${d.from}_${d.to}` };
+        xls: d.theoKho.map(r => ({ 'Kho': khoName(r.kho), 'Mã hàng': r.maHang, 'Tên hàng': r.ten, 'ĐVT': r.dvt, 'Đầu SL': r.dauQ, 'Đầu GT': r.dauV, 'Nhập SL': r.nhapQ, 'Nhập GT': r.nhapV, 'Xuất SL': r.xuatQ, 'Xuất GT': r.xuatV, 'Cuối SL': r.cuoiQ, 'Cuối GT': r.cuoiV, ...Object.fromEntries(Object.keys(r.theoLoai || {}).sort().flatMap(k => [[loaiTen(k) + ' SL', r.theoLoai[k].q], [loaiTen(k) + ' GT', r.theoLoai[k].v]])) })), name: `NXT_Kho_${d.from}_${d.to}` };
     }
     RP.rows = d.rows;
     const ks = [...new Set(d.rows.flatMap(r => Object.keys(r.theoLoai || {})))].sort();
