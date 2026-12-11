@@ -28,7 +28,10 @@ const da25 = W('voucher.reverse', { phieuGoc: px25, ngay: '2025-12-20', lyDo: 'X
 const pxM = W('voucher.create', { voucher: { loai: 'XUAT_BAN', ngay: S_TODAY(), kho: 'KHO', maKH: 'TN', maCongTrinh: 'PDG', lines: [{ maHang: 'DEN-LED', soLuongCT: 3 }] } }).soPhieu;
 W('voucher.create', { voucher: { loai: 'NHAP_HANG_LOI', ngay: S_TODAY(), kho: 'KHO-LOI', maKH: 'TN', lyDo: 'Khách gửi sửa đèn', lines: [{ maHang: 'DEN-LED', soLuongCT: 2 }] } });
 W('voucher.create', { voucher: { loai: 'NHAP_HANG_LOI', ngay: S_TODAY(), kho: 'KHO-LOI', lyDo: 'Thu hồi contactor', lines: [{ maHang: 'CONT', soLuongCT: 1 }] } });
+const kk25 = W('voucher.create', { voucher: { loai: 'KIEM_KE', ngay: '2025-12-28', kho: 'KHO', lyDo: 'Kiểm kê cuối năm', lines: [{ maHang: 'CONT', slThucTe: 9 }] } }).soPhieu;
 W('period.lockYear', { nam: 2025 });
+const vnTime = iso => { const d = new Date(Date.parse(iso) + 7 * 3600e3).toISOString(); return d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) + ' ' + d.slice(11, 16); };
+const lockAt = vnTime(api.sheets.LichSuKhoaSo.d[1][0]);
 function S_TODAY() { return new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10); }
 
 const OWNER = api.st.email;
@@ -51,6 +54,14 @@ const settle = p => p.waitForTimeout(350);
 const noOverflow = p => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && (!document.querySelector('#dlg').open || document.querySelector('#dlg').scrollWidth <= innerWidth + 1));
 const printed = async (p, sel) => { await p.evaluate(() => { window.__printHTML = ''; }); await p.click(sel); await p.waitForFunction(() => window.__printHTML, null, { timeout: 5000 }).catch(() => {}); return p.evaluate(() => window.__printHTML || ''); };
 const openV = async (p, so) => { await p.goto(BASE + '#/phieu'); await settle(p); await p.evaluate(s => { window.QLHH_DEBUG.voucherView ? window.QLHH_DEBUG.voucherView(s) : null; }, so); await p.waitForFunction(s => document.querySelector('#dlg').open && document.querySelector('#dlg h2').textContent.includes(s), so, { timeout: 8000 }); };
+/* Bản in vừa khổ A4 (duyệt vòng 1 KTH-B3): dựng lại HTML bản in với app.css ở chế độ in, rộng = vùng in A4 (dọc 175 mm, ngang 270 mm). */
+async function fits(b, h) {
+  const land = /size:A4 landscape/.test(h), w = Math.floor((land ? 270 : 175) * 96 / 25.4);
+  const q = await (await b.newContext({ viewport: { width: w, height: 900 } })).newPage();
+  await q.setContent(`<html><head><link rel="stylesheet" href="${BASE}app.css"></head><body class="printing"><div id="printArea">${h}</div></body></html>`); await q.emulateMedia({ media: 'print' }); await q.waitForTimeout(150);
+  const r = await q.evaluate(() => { const pv = document.querySelector('.pv'); return { pv: pv.scrollWidth, cw: document.documentElement.clientWidth, t: [...document.querySelectorAll('.pv table')].map(t => t.getBoundingClientRect().right) }; });
+  await q.context().close(); return r.pv <= r.cw + 1 && r.t.every(x => x <= r.cw + 1);
+}
 const run = async p => { const k = await p.getAttribute('#rOut', 'data-n'); await p.click('#rRun'); await p.waitForFunction(k => { const o = document.querySelector('#rOut'); return o && o.getAttribute('data-n') !== k; }, k, { timeout: 8000 }); await settle(p); };
 
 (async () => {
@@ -70,6 +81,11 @@ const run = async p => { const k = await p.getAttribute('#rOut', 'data-n'); awai
     let h = await printed(p, '#vPrint');
     ok(h.includes('Mẫu số 01 - VT') && h.includes('133/2016/TT-BTC') && h.includes('Định khoản') && /152[\s\S]*331/.test(h) && /156[\s\S]*331/.test(h), 'phiếu nhập in: dòng mẫu TT133 + bảng Nợ/Có (152, 156 / 331)');
     ok(h.includes('6.200.000') && h.includes('20.000.000'), 'Nợ/Có tách theo TK kho với số tiền');
+    ok(await fits(b, h), 'in phiếu nhập vừa khổ A4');
+    await p.click('[data-x]'); await closed(p);
+    await openV(p, kk25); h = await printed(p, '#vPrint');
+    ok(h.includes('Mẫu số 05 - VT') && h.includes('Theo sổ sách') && h.includes('Thành tiền') && h.includes('Phẩm chất') && h.includes('Kém phẩm chất') && h.includes('620.000'), 'C4 biên bản kiểm kê 05-VT: cột thành tiền + phẩm chất');
+    ok(await fits(b, h), 'in 05-VT vừa khổ A4');
     await p.click('[data-x]'); await closed(p);
     await openV(p, da25); h = await printed(p, '#vPrint');
     ok(h.includes('PHIẾU XUẤT KHO (ĐẢO)') && h.includes('Theo chứng từ số: ' + px25) && h.includes('15/12/2025') && /632[\s\S]*156/.test(h) && h.includes('-2.000.000'), 'phiếu đảo in: ngày chứng từ gốc + bút toán ghi âm');
@@ -81,20 +97,26 @@ const run = async p => { const k = await p.getAttribute('#rOut', 'data-n'); awai
     ok((await p.textContent('#rOut')).includes('DEN-LED') && (await p.textContent('#rOut')).includes('152'), 'N-X-T theo mã (năm nay) có cột TK');
     await p.click('[data-mode="tk"]'); await run(p);
     let o = await p.textContent('#rOut'); ok(o.includes('156') && o.includes('Hàng hoá') && o.includes('154'), 'N-X-T theo tài khoản (152/153/154/155/156)');
-    h = await printed(p, '#rPrint'); ok(h.includes('NHẬP – XUẤT – TỒN') && h.includes('Kế toán trưởng'), 'in A4 N-X-T theo TK');
-    await p.click('[data-mode="kho"]'); await run(p); o = await p.textContent('#rOut'); ok(o.includes('Kho chính') && o.includes('Kho hàng lỗi'), 'N-X-T theo kho');
+    h = await printed(p, '#rPrint'); ok(h.includes('NHẬP – XUẤT – TỒN') && h.includes('Kế toán trưởng'), 'in A4 N-X-T theo TK'); ok(await fits(b, h), 'in N-X-T theo TK vừa khổ');
+    await p.click('[data-mode="kho"]'); await run(p); o = await p.textContent('#rOut'); ok(o.includes('Kho chính') && o.includes('Kho hàng lỗi') && o.includes('Điều chỉnh BQ'), 'N-X-T theo kho (cột điều chỉnh BQ giữa kho)');
+    ok(await fits(b, await printed(p, '#rPrint')), 'in N-X-T theo kho vừa khổ');
+    await p.click('[data-mode="ma"]'); await run(p); ok(await fits(b, await printed(p, '#rPrint')), 'in N-X-T theo mã vừa khổ'); await p.click('[data-mode="kho"]'); await run(p);
     const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#rXls')]); ok(dl.suggestedFilename().endsWith('.xlsx'), 'Excel N-X-T theo kho');
     await p.click('[data-tab="thekho"]'); await p.fill('#f_rma', 'DEN-LED'); await p.selectOption('#f_rkho', 'KHO'); await p.click('[data-pre="tuy"]'); await p.fill('#f_rfrom', '2025-12-01'); await p.fill('#f_rto', S_TODAY()); await run(p);
     o = await p.textContent('#rOut'); ok(o.includes(pn25) && o.includes(da25) && o.includes('Số tồn đầu kỳ'), 'Thẻ kho: các chứng từ + tồn đầu kỳ');
-    h = await printed(p, '#rPrint'); ok(h.includes('THẺ KHO') && h.includes('S09-DNN') && h.includes('Ký xác nhận'), 'in Thẻ kho mẫu S09-DNN');
+    h = await printed(p, '#rPrint'); ok(h.includes('THẺ KHO') && h.includes('S09-DNN') && h.includes('Ký xác nhận'), 'in Thẻ kho mẫu S09-DNN'); ok(await fits(b, h), 'KTH-B3 in Thẻ kho vừa khổ (không mất cột ký xác nhận)');
     await p.click('[data-tab="soct"]'); await p.fill('#f_rma', 'DEN-LED'); await run(p);
     o = await p.textContent('#rOut'); ok(o.includes('331') && o.includes('632') && o.includes('1.000.000'), 'Sổ chi tiết: TK đối ứng + đơn giá');
-    h = await printed(p, '#rPrint'); ok(h.includes('SỔ CHI TIẾT') && h.includes('S07-DNN') && h.includes('TK đối ứng'), 'in Sổ chi tiết mẫu S07-DNN');
+    h = await printed(p, '#rPrint'); ok(h.includes('SỔ CHI TIẾT') && h.includes('S07-DNN') && h.includes('TK đối ứng'), 'in Sổ chi tiết mẫu S07-DNN'); ok(await fits(b, h), 'in S07 vừa khổ');
+    ok(await p.$eval(`#rOut tr[data-so="${da25}"]`, (tr, d) => tr.cells[1].textContent.includes(d), '20/12/2025').catch(() => false), 'C3 S07: cột Ngày tháng chứng từ là ngày phiếu đảo (20/12/2025), ngày hạch toán ghi chú');
     await p.click('[data-tab="giavon"]'); await run(p);
     o = await p.textContent('#rOut'); ok(o.includes('CP QLVH Chiếu sáng ĐT Tây Ninh') && o.includes('3.000.000'), 'Giá vốn theo khách: 3 đèn × 1.000.000');
+    ok(o.includes('Đối chiếu TK 632'), 'C5 dòng đối chiếu TK 632'); ok(await fits(b, await printed(p, '#rPrint')), 'in giá vốn vừa khổ');
     await p.click('[data-tab="khoaso"]'); await p.fill('#f_rks', '2025-12-31'); await run(p);
     o = await p.textContent('#rOut'); ok(o.includes('Khoá năm') && o.includes(da25) && o.includes('156'), 'Biên bản khoá sổ: loại khoá năm, số dư theo TK, phiếu đảo trong kỳ');
-    h = await printed(p, '#rPrint'); ok(h.includes('BIÊN BẢN KHOÁ SỔ') && h.includes('31/12/2025') && h.includes(da25), 'in Biên bản khoá sổ');
+    h = await printed(p, '#rPrint'); ok(h.includes('BIÊN BẢN KHOÁ SỔ') && h.includes('31/12/2025') && h.includes(da25), 'in Biên bản khoá sổ'); ok(await fits(b, h), 'in biên bản vừa khổ');
+    ok(h.includes(lockAt) && h.includes('giờ Việt Nam'), 'KTH-C3 biên bản ghi giờ Việt Nam (' + lockAt + ')');
+    await p.click('[data-tab="nhatky"]'); await run(p); o = await p.textContent('#rOut'); ok(o.includes('Khoá năm') && o.includes('period.lockYear'), 'C6 Kế toán xem lịch sử khoá sổ + nhật ký');
     await p.screenshot({ path: SHOTS + '/d4-kt-baocao.png', fullPage: true });
     ok(await noOverflow(p), 'máy tính: báo cáo không tràn ngang');
     await p.close();
@@ -135,6 +157,11 @@ const run = async p => { const k = await p.getAttribute('#rOut', 'data-n'); awai
     ok((await p.textContent('.bnav')).includes('Báo cáo'), 'điện thoại: thanh dưới của Kế toán có Báo cáo');
     await p.click('.bnav a[href="#/baocao"]'); await p.waitForSelector('#rRun'); await p.click('[data-pre="nam"]'); await run(p);
     ok(await noOverflow(p), 'điện thoại: trang báo cáo không tràn ngang');
+    ok(await p.$$eval('.rpbar .chips', cs => cs.every(c => c.scrollWidth <= c.clientWidth + 1)), 'KTH-C1 điện thoại: hàng chọn báo cáo/kỳ xuống dòng, không cuộn ẩn');
+    await p.click('[data-tab="thekho"]'); await p.fill('#f_rma', 'DEN-LED'); await p.selectOption('#f_rkho', 'KHO'); await run(p);
+    ok(await p.$eval('#rOut', o => { const t = o.querySelector('table'); return !!t && t.scrollWidth <= o.clientWidth + 1; }), 'KTH-C2 điện thoại: thẻ kho vừa màn hình (ẩn cột phụ)');
+    await p.click('[data-tab="soct"]'); await run(p);
+    ok(await p.$eval('#rOut', o => { const t = o.querySelector('table'); return !!t && t.scrollWidth <= o.clientWidth + 1; }), 'KTH-C2 điện thoại: sổ chi tiết vừa màn hình');
     await p.goto(BASE + '#/kho'); await settle(p); await p.click('#loiRM'); await p.waitForSelector('.loicard');
     const lt = await dlgT(p); ok(lt.includes('Hàng giữ hộ khách') && lt.includes('CP QLVH Chiếu sáng ĐT Tây Ninh'), 'kho lỗi: mục hàng giữ hộ khách riêng');
     ok((await p.$$('.loicard')).length >= 2 && await noOverflow(p), 'kho lỗi ≤ 600px: dạng thẻ, không tràn ngang');

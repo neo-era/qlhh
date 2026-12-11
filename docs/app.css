@@ -316,3 +316,8 @@ ul.conlist li .btn{min-height:44px}
 .loicard .kv{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;margin-top:4px}.loicard .kv>span{color:var(--mut,#667085);flex:none}
 .loicard .kv>b,.loicard .kv>small{text-align:right;overflow-wrap:anywhere;min-width:0}
 @media (max-width:600px){.loitbl{display:none}.loicards{display:block}}
+/* đợt 4A vòng 1: hàng chọn báo cáo/kỳ xuống dòng (KTH-C1); bảng gọn trên điện thoại (KTH-C2); bản in không tràn lề (KTH-B3) */
+.rpbar .chips{flex-wrap:wrap;overflow:visible}
+.rpout .mtbl{display:none}
+@media (max-width:600px){.rpout .mtbl{display:table;width:100%}.rpout .dtbl{display:none}.rpout .mtbl td,.rpout .mtbl th{padding:6px 4px;font-size:12.5px}}
+@media print{.pv-t td,.pv-t th{overflow-wrap:anywhere;word-break:normal}.pv-t td.mono,.pv-t .mono{font-size:9.5pt}.pv-t.kk05 th,.pv-t.kk05 td{font-size:9.5pt;padding:2px 3px}}
