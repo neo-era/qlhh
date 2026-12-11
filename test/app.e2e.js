@@ -66,7 +66,7 @@ const rows = p => p.$$('tbody tr');
   ok((await rows(p)).length === 1, 'ngừng KD → ẩn khỏi danh sách mặc định');
   await p.click('#stopT'); ok((await rows(p)).length === 2, 'bật "Gồm hàng ngừng KD" → hiện lại');
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#xls')]);
-  const XLSX = require('/tmp/xl/package'); const wb = XLSX.readFile(await dl.path()); const rowsX = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+  const XLSX = require(path.join(__dirname, '..', 'docs', 'vendor', 'xlsx.full.min.js')); const wb = XLSX.read(fs.readFileSync(await dl.path()), { type: 'buffer' }); const rowsX = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
   ok(dl.suggestedFilename().endsWith('.xlsx') && rowsX.some(r => r['Mã hàng'] === 'DL-STR-100' && r['Giá bán (₫)'] === 3990000) && 'Giá vốn (₫)' in rowsX[0], 'xuất Excel .xlsx (giá bán theo ngày hôm nay, QT có cột giá vốn)');
   await p.goto(BASE + '#/nguoidung'); await p.click('#addU'); await fill(p, { email: 'Moi@Gmail.com', hoTen: 'Nhân viên mới', vaiTro: 'NHAP_LIEU' }); await save(p);
   ok((await p.textContent('#main')).includes('moi@gmail.com'), 'QT thêm người dùng (email chuẩn hoá)');

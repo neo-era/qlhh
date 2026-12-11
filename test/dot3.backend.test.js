@@ -181,7 +181,7 @@ test('D3-7 sửa có thu tiền: ngoài BH, Nhập liệu thay linh kiện → p
   assert.equal(JSON.parse(t.thayThe)[0].hinhThuc, 'THU_TIEN'); assert.equal(JSON.parse(t.thayThe)[0].soPhieuXuat, r.soPhieuXuat);
   assert.equal(x.P('voucher.reverse', { phieuGoc: r.soPhieuXuat, ngay: '2026-11-14', lyDo: 'x' }).ok, false);
   x.W('bh.update', { soPBH: x.pbh, trangThai: 'HOAN_THANH', ketQua: 'Thay LOGO! + contactor, khách thanh toán', nguyenNhan: 'SET_DANH', phiSua: 1800000 }, x.nv);
-  const rep = x.W('report.bh', { from: '2026-11-01', to: '2026-11-30' });
+  const rep = x.W('report.bh', { from: '2026-11-01', to: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10) });   // phí sửa theo ngày đóng phiếu = hôm nay
   const xr = rep.rows.find(z => z.soPhieu === r.soPhieuXuat); assert.equal(xr.loai, 'THU_TIEN'); assert.equal(xr.giaTri, 4200000 + 620000);
   assert.equal(rep.tong, 0, 'không tính vào chi phí bảo hành'); assert.equal(rep.tongSua, 4820000); assert.equal(rep.phiSua, 1800000);
 });
