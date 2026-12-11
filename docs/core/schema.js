@@ -24,7 +24,7 @@ var QSchema=(function(){
     TonKho:{cols:['maHang','kho','soLuong','giaTri','ngayCuoi','sttCuoi'],num:['soLuong','giaTri','sttCuoi'],text:['maHang','kho','ngayCuoi']},
     // số dư chốt khi khoá sổ: kho '*' = tổng số lượng + giá trị toàn công ty; mỗi kho 1 dòng số lượng. Mỗi lần khoá thêm 1 bộ (bộ mới nhất của ngày khoá là chuẩn)
     // dòng kho '154' = dở dang của lệnh SX (maHang = số lệnh); dòng '#DONG' = dấu nhận dạng (băm) mọi dòng phiếu đến ngày khoá — sửa tay dòng phiếu kỳ khoá là phát hiện
-    SoDuKhoaSo:{cols:['ngayKhoa','maHang','kho','soLuong','giaTri','thoiGian','ghiChu'],num:['soLuong','giaTri'],text:['ngayKhoa','maHang','kho','ghiChu']},
+    SoDuKhoaSo:{cols:['ngayKhoa','maHang','kho','soLuong','giaTri','thoiGian','ghiChu','tk'],num:['soLuong','giaTri'],text:['ngayKhoa','maHang','kho','ghiChu','tk']},   // đợt 4A vòng 1: tk = TK kho lúc khoá (biên bản không đổi khi sửa nhóm hàng sau này)
     // lịch sử khoá / lùi / mở khoá sổ: ghi TRƯỚC khi đổi ngày khoá (dấu vết kiểm toán kể cả khi lệnh chết giữa chừng)
     LichSuKhoaSo:{cols:['thoiGian','email','loai','ngayCu','ngayMoi','lyDo','soDuLech','requestId','bam'],num:['soDuLech'],text:['loai','ngayCu','ngayMoi','requestId','bam']},
     // sản xuất tủ (SX-1). Mẫu tủ: mỗi phiên bản 1 dòng, định mức + mục kiểm tra lưu JSON (bất biến sau khi ghi)

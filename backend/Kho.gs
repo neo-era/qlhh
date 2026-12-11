@@ -3,7 +3,7 @@
 
 // ---------- cấu hình & đọc ----------
 function cfg(k) { var r = readRO('CauHinh').rows.filter(function (x) { return x.key === k; })[0]; return r ? String(r.value) : ''; }   // đọc qua bộ đệm
-function setCfg(k, v) { var r = findByKey('CauHinh', k); putRow('CauHinh', { key: k, value: String(v) }, r && r._row); }
+function setCfg(k, v) { var r = findByKey('CauHinh', k); putRow('CauHinh', { key: k, value: String(v) }, r && r._row); COMMITTED = true; }
 function stockOpts() {
   var kho = readTable('Kho').rows;
   return { khoLoi: kho.filter(function (k) { return k.loai === 'HANG_LOI'; }).map(function (k) { return k.maKho; }), ngayKhoaSo: cfg('ngayKhoaSo'), kho: kho, lsx: lsxOpts() };
@@ -154,9 +154,9 @@ function setVoucherState(so, st, extra, known) {   // known = {row, obj}: phiế
    info = {loai, phieuGoc, mas}: đủ để dọn phiếu mồ côi khi đầu phiếu CHƯA kịp ghi (đầu phiếu ghi cuối cùng, 1 lần, trạng thái HOAN_TAT). */
 function markPending(so, info) {
   var v = JSON.stringify(info || {}); if (v.length > 8000) v = JSON.stringify({ loai: info.loai, phieuGoc: info.phieuGoc });   // giới hạn 9 KB/giá trị; mã hàng đọc lại từ dòng phiếu
-  props().setProperty('pend:' + so, v); vers()['pend:' + so] = v;
+  props().setProperty('pend:' + so, v); vers()['pend:' + so] = v; OPEN[so] = 1;
 }
-function clearPending(so) { props().deleteProperty('pend:' + so); if (VERS) delete VERS['pend:' + so]; COMMITTED = true; }   // xoá dấu = 1 phiếu đã ghi TRỌN (hoặc phiếu dở đã dọn xong) → lệnh lỗi sau đó vẫn tăng dataVersion
+function clearPending(so) { props().deleteProperty('pend:' + so); if (VERS) delete VERS['pend:' + so]; delete OPEN[so]; COMMITTED = true; }   // xoá dấu = 1 phiếu đã ghi TRỌN (hoặc phiếu dở đã dọn xong) → lệnh lỗi sau đó vẫn tăng dataVersion
 function pendingList() { return Object.keys(vers()).filter(function (k) { return k.indexOf('pend:') === 0; }).map(function (k) { return k.slice(5); }); }
 function pendingInfo(so) { try { return JSON.parse(vers()['pend:' + so] || '{}'); } catch (e) { return {}; } }
 
@@ -534,7 +534,8 @@ function balancesAt(d) {
   var o = stockOpts(); o.ngayKhoaSo = d;
   var all = loadVouchers(null), eff = QStock.effDates(all.vouchers, o), r = QStock.replay(all.vouchers.filter(function (p) { return eff[p.soPhieu] && eff[p.soPhieu] <= d; }), o);
   var m = {}, q3 = function (x) { return Math.round((Number(x) || 0) * 1000) / 1000; };
-  Object.keys(r.ton).forEach(function (ma) { var t = r.ton[ma]; m[ma + '|*'] = { maHang: ma, kho: '*', soLuong: q3(t.pool.q), giaTri: Math.round(t.pool.v) };
+  var tkOf = QAcc.tkMap(readRO('HangHoa').rows, readRO('NhomHang').rows, readRO('MauSanPham').rows);
+  Object.keys(r.ton).forEach(function (ma) { var t = r.ton[ma]; m[ma + '|*'] = { maHang: ma, kho: '*', soLuong: q3(t.pool.q), giaTri: Math.round(t.pool.v), tk: tkOf(ma) };
     Object.keys(t.kho).forEach(function (k) { if (q3(t.kho[k])) m[ma + '|' + k] = { maHang: ma, kho: k, soLuong: q3(t.kho[k]), giaTri: '' }; }); });
   Object.keys(o.lsx || {}).forEach(function (so) { var b = QSX.balance(r.lsx[so], o.lsx[so], d); if (Math.round(b)) m[so + '|154'] = { maHang: so, kho: '154', soLuong: '', giaTri: Math.round(b) }; });
   var heads = readTable('Phieu').rows.filter(function (h) { return h.ngay && h.ngay <= d; }), hs = {}, parts = [];
@@ -613,7 +614,7 @@ function periodLock(u, req, logs, opt) {   // opt (đợt 4A): {tag: 'KHOA_NAM' 
     }
     if (lech.length && lyDo.length < LYDO_MIN) throw fail('VALIDATION', 'Khoá lại ngày ' + d + ': ' + lech.length + ' số dư khác lần chốt trước — ghi lý do (ít nhất ' + LYDO_MIN + ' ký tự) để xác nhận', lech.slice(0, 50));
     if (!ev) appendBlock('LichSuKhoaSo', [{ thoiGian: nowIso(), email: u.email, loai: opt.tag || loai, ngayCu: old, ngayMoi: d, lyDo: lyDo, soDuLech: lech.length, requestId: rid, bam: b.bal['#DONG|#'].ghiChu }]);
-    var t = nowIso(), mkRows = function (bb, dd) { return Object.keys(bb.bal).sort().map(function (k) { var x = bb.bal[k]; return { ngayKhoa: dd, maHang: x.maHang, kho: x.kho, soLuong: x.soLuong, giaTri: x.giaTri, thoiGian: t, ghiChu: x.ghiChu || '' }; }); };
+    var t = nowIso(), mkRows = function (bb, dd) { return Object.keys(bb.bal).sort().map(function (k) { var x = bb.bal[k]; return { ngayKhoa: dd, maHang: x.maHang, kho: x.kho, soLuong: x.soLuong, giaTri: x.giaTri, thoiGian: t, ghiChu: x.ghiChu || '', tk: x.tk || '' }; }); };
     var rows = (bm ? mkRows(bm, mx) : []).concat(mkRows(b, d));
     appendBlock('SoDuKhoaSo', rows); res.soDuChot = rows.length; res.daoGoc = daoGoc(d);
   } else if (!ev) appendBlock('LichSuKhoaSo', [{ thoiGian: nowIso(), email: u.email, loai: loai, ngayCu: old, ngayMoi: '', lyDo: lyDo, soDuLech: '', requestId: rid }]);

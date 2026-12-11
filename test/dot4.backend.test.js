@@ -170,7 +170,7 @@ test('D4-9 khoá năm: KHOA_NAM + số dư chốt 31/12; gửi lại không ghi 
   assert.equal(x.P('period.lock', { ngay: '2025-11-30', lyDo: 'Sửa hoá đơn tháng 11 theo yêu cầu KTT' }).code, 'PERIOD_LOCKED', 'LUI vào năm đã khoá');
   assert.equal(x.P('period.lock', { ngay: '', lyDo: 'Mở khoá toàn bộ để làm lại' }).ok, false);
   x.W('period.lock', { ngay: '2026-01-10', lyDo: 'Sửa phiếu tháng 1 theo hoá đơn' });
-  assert.equal(x.P('period.lockYear', { nam: 2025 }).ok, true, 'đã khoá năm → báo đã khoá');
+  assert.match(x.P('period.lockYear', { nam: 2025 }).error, /đã khoá/, 'đã khoá năm → báo rõ');
   assert.equal(x.pull().data.config.ngayKhoaSo, '2026-01-10');
 });
 test('D4-9b khoá năm khi ngày khoá đã qua 31/12: chỉ chốt số dư 31/12, không lùi ngày khoá', () => {
@@ -190,7 +190,7 @@ test('D4-9c mở lại năm: chỉ QT, lý do ≥ 20 ký tự, gõ đúng năm, 
   const rq = rid(); assert.equal(x.a.post({ action: 'period.reopenYear', session: x.s, requestId: rq, nam: 2025, lyDo: L, xacNhan: '2025' }).ok, true);
   assert.equal(x.a.post({ action: 'period.reopenYear', session: x.s, requestId: rq, nam: 2025, lyDo: L, xacNhan: '2025' }).ok, true, 'gửi lại');
   assert.deepEqual(evs(x), ['KHOA_NAM', 'MO_NAM']);
-  const c = x.pull().data.config; assert.deepEqual([c.ngayKhoaSo, c.khoaNam || ''], ['2024-12-31', '']);
+  const c = x.pull().data.config; assert.deepEqual([c.ngayKhoaSo, c.khoaNam], ['2024-12-31', '2024'], 'các năm trước vẫn khoá');
   assert.equal(V(x, { loai: 'NHAP_MUA', ngay: '2025-12-20', kho: 'KHO', maNCC: 'NCC1', lines: [{ maHang: 'DEN', soLuongCT: 1, gia: 45000 }] }, x.nv).code, 'PERIOD_LOCKED', 'khoảng mở lại: chỉ QT');
   VW(x, { loai: 'NHAP_MUA', ngay: '2025-12-20', kho: 'KHO', maNCC: 'NCC1', lines: [{ maHang: 'DEN', soLuongCT: 1, gia: 45000 }] }, x.s);
   x.W('period.lockYear', { nam: 2025, lyDo: 'Khoá lại sau điều chỉnh kiểm toán' });

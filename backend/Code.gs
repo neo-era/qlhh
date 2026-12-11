@@ -118,6 +118,7 @@ var HANDLERS = {
   'report.soChiTiet': wrapRead(reportSoChiTiet),
   'report.giaVon': wrapRead(reportGiaVon),
   'report.khoaSo': reportKhoaSo,
+  'report.nhatKy': reportNhatKy,
   'period.lockYear': function (u, r) { return write(u, r, periodLockYear); },
   'period.reopenYear': function (u, r) { return write(u, r, periodReopenYear); },
   'sx.get': sxGet,
@@ -205,7 +206,7 @@ var TABLES = { items: 'HangHoa', groups: 'NhomHang', suppliers: 'NhaCungCap', pr
    - ghi sheet → cấp phiên bản mới (DIRTY), đẩy lên ScriptProperties TRƯỚC khi nhả khoá (kể cả khi lỗi) → không lệnh nào đọc phải bản cũ;
    - ghi xong cả bảng (TonKho, HangHoa) → đặt luôn bản mới vào bộ đệm (write-through) để lệnh sau khỏi đọc lại;
    - sheet bị sửa tay ngoài app: bộ đệm sống tối đa 10 phút; "Tính lại tồn" luôn đọc thẳng sheet (FRESH). */
-var MEMO = {}, PROF = [], DIRTY = {}, WT = {}, VERS = null, FRESH = false, WROTE = false, VERIFIED = {}, OKW = false, COMMITTED = false;
+var MEMO = {}, PROF = [], DIRTY = {}, WT = {}, VERS = null, FRESH = false, WROTE = false, VERIFIED = {}, OKW = false, COMMITTED = false, OPEN = {};
 var CACHE_T = ['HangHoa', 'NhomHang', 'NhaCungCap', 'BangGia', 'Kho', 'QuyDoiDVT', 'KhachHang', 'CongTrinh', 'TonKho', 'CauHinh', 'MauSanPham', 'LenhSX', 'ChiPhiLSX', 'HoSoTu', 'LapDat', 'PhieuBaoHanh'];
 function mark(l) { PROF.push([l, Date.now()]); }
 function newVer() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -334,7 +335,7 @@ function write(u, req, fn, pre) {
   var t0 = Date.now(); mark('lock');
   // CÓ KHOÁ RỒI: bỏ mọi thứ đã đọc/nhớ trước khi có khoá (tiến trình khác có thể vừa ghi) — đọc lại phiên bản bảng từ ScriptProperties.
   // Dữ liệu chuẩn bị ngoài khoá (ctx) chỉ là danh mục đã kiểm; mọi số liệu dùng để GHI đều đọc lại trong khoá.
-  MEMO = {}; VERS = null; OKW = false; COMMITTED = false;
+  MEMO = {}; VERS = null; OKW = false; COMMITTED = false; OPEN = {};
   try {
     var se = schemaErrors(false); mark('schema');
     if (se.length) return { ok: false, code: 'SCHEMA', error: 'Sheet sai cấu trúc: ' + se[0].sheet + ' – ' + se[0].msg, fields: se };
@@ -366,8 +367,8 @@ function write(u, req, fn, pre) {
     if (err && err.qlhh) return err.qlhh;
     throw err;
   } finally {   // đã ghi (kể cả khi lỗi giữa chừng): đẩy hết lệnh ghi xuống sheet RỒI mới tăng phiên bản dữ liệu; phiên bản bảng lên TRƯỚC khi nhả khoá
-    // đợt 4A: lệnh THẤT BẠI giữa chừng (chưa tới điểm chốt) không tăng dataVersion; đã ghi trọn ≥ 1 phiếu / dọn xong phiếu dở (COMMITTED) thì vẫn tăng
-    try { if (WROTE) { SpreadsheetApp.flush(); mark('flush'); if (OKW || COMMITTED) bumpVersion(); } } finally { try { flushVers(); } finally { lock.releaseLock(); } }
+    // đợt 4A: lệnh THẤT BẠI khi đang ghi dở 1 phiếu (dấu pend còn mở) không tăng dataVersion — phiếu dở sẽ được dọn; đã ghi trọn ≥ 1 phiếu / đổi cấu hình (COMMITTED) hoặc ghi gì khác ngoài phiếu dở thì vẫn tăng (duyệt vòng 1 B1)
+    try { if (WROTE) { SpreadsheetApp.flush(); mark('flush'); if (OKW || COMMITTED || !Object.keys(OPEN).length) bumpVersion(); } } finally { try { flushVers(); } finally { lock.releaseLock(); } }
   }
 }
 /* Tra requestId đã xử lý: bộ đệm trước (lần gửi lại thường trong vài giây), rồi đọc 300 dòng cuối của Request trong 1 lần gọi

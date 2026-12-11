@@ -40,15 +40,15 @@ function reportGiaVon(u, req) {
 // ---------- khoá năm ----------
 var LYDO_NAM = 20;
 function kind(loai) { return loai === 'KHOA_NAM' ? 'KHOA' : loai === 'MO_NAM' ? 'LUI' : loai; }
-/** Năm đã khoá còn hiệu lực lớn nhất (KHOA_NAM chưa bị MO_NAM của năm đó hoặc năm trước nó mở lại). */
+/** Đã khoá ĐẾN HẾT năm nào (duyệt vòng 1 B2): khoá năm N = khoá mọi năm ≤ N; mở lại năm N chỉ mở năm N (các năm trước vẫn khoá → khoaNam = N − 1). */
 function closedYear() {
-  var closed = {};
+  var k = 0;
   readRO('LichSuKhoaSo').rows.slice().sort(function (a, b) { return String(a.thoiGian) < String(b.thoiGian) ? -1 : 1; }).forEach(function (e) {
     var y = Number(String(e.ngayMoi).slice(0, 4));
-    if (e.loai === 'KHOA_NAM') closed[y] = 1;
-    else if (e.loai === 'MO_NAM') { var y0 = String(e.ngayMoi).slice(5) === '12-31' ? y + 1 : y; Object.keys(closed).forEach(function (k) { if (Number(k) >= y0) delete closed[k]; }); }
+    if (e.loai === 'KHOA_NAM') k = Math.max(k, y);
+    else if (e.loai === 'MO_NAM') { var y0 = String(e.ngayMoi).slice(5) === '12-31' ? y + 1 : y; k = Math.min(k, y0 - 1); }
   });
-  var ks = Object.keys(closed).map(Number).sort(); return ks.length ? String(ks[ks.length - 1]) : '';
+  return k > 0 ? String(k) : '';
 }
 function syncKhoaNam() { var k = closedYear(); if (cfg('khoaNam') !== k) setCfg('khoaNam', k); return k; }
 function namOf(req) { var nam = String(req.nam === undefined || req.nam === null ? '' : req.nam).trim(); if (!/^\d{4}$/.test(nam) || nam < '2000') throw fail('VALIDATION', 'Năm không hợp lệ', { nam: 'VD 2025' }); return nam; }
@@ -57,7 +57,7 @@ function periodLockYear(u, req, logs) {
   var nam = namOf(req), d = nam + '-12-31', rid = String(req.requestId), lyDo = txt(req.lyDo, 300);
   if (d >= today()) throw fail('VALIDATION', 'Năm ' + nam + ' chưa kết thúc — khoá năm sau ngày 31/12/' + nam, { nam: 'Năm đã qua' });
   var ev = readRO('LichSuKhoaSo').rows.filter(function (e) { return e.requestId === rid; })[0], ky = cfg('khoaNam');
-  if (!ev && ky && Number(ky) >= Number(nam)) return { khoaNam: ky, daKhoa: true };
+  if (!ev && ky && Number(ky) >= Number(nam)) throw fail('VALIDATION', 'Năm ' + nam + ' đã khoá (đang khoá đến hết năm ' + ky + ') — không cần khoá lại', { nam: 'Đã khoá đến năm ' + ky });
   var old = cfg('ngayKhoaSo'), res = { khoaNam: nam, ngayKhoaSo: old };
   if (old && old >= d) {   // đã khoá quá 31/12/N: chốt số dư tại 31/12/N (kỳ đã khoá — không tính lại, không lùi ngày khoá)
     if (!ev) {
@@ -76,7 +76,7 @@ function periodLockYear(u, req, logs) {
   if (!ev || !prevLog(req)) logs.push({ action: 'period.lockYear', doiTuong: 'CauHinh', id: 'khoaNam', truoc: { khoaNam: ky, ngayKhoaSo: old }, sau: { khoaNam: nam, ngayKhoaSo: res.ngayKhoaSo, lyDo: lyDo || undefined } });
   return res;
 }
-function snapRows(b, d) { var t = nowIso(); appendBlock('SoDuKhoaSo', Object.keys(b.bal).sort().map(function (k) { var x = b.bal[k]; return { ngayKhoa: d, maHang: x.maHang, kho: x.kho, soLuong: x.soLuong, giaTri: x.giaTri, thoiGian: t, ghiChu: x.ghiChu || '' }; })); }
+function snapRows(b, d) { var t = nowIso(); appendBlock('SoDuKhoaSo', Object.keys(b.bal).sort().map(function (k) { var x = b.bal[k]; return { ngayKhoa: d, maHang: x.maHang, kho: x.kho, soLuong: x.soLuong, giaTri: x.giaTri, thoiGian: t, ghiChu: x.ghiChu || '', tk: x.tk || '' }; })); }
 /** Mở lại năm N (Quản trị): chỉ năm khoá gần nhất, lý do ≥ 20 ký tự, gõ lại đúng số năm. Ghi MO_NAM rồi lùi ngày khoá (mặc định 31/12/N−1) như lần lùi khoá §17. */
 function periodReopenYear(u, req, logs) {
   var nam = namOf(req), rid = String(req.requestId), lyDo = txt(req.lyDo, 300), ky = cfg('khoaNam');
@@ -97,6 +97,12 @@ function periodReopenYear(u, req, logs) {
   logs.push({ action: 'period.reopenYear', doiTuong: 'CauHinh', id: 'khoaNam', truoc: { khoaNam: ky, ngayKhoaSo: old }, sau: { khoaNam: k, ngayKhoaSo: d, lyDo: lyDo } });
   return { ngayKhoaSo: r.ngayKhoaSo, khoaNam: k };
 }
+/** Nhật ký thao tác (300 dòng cuối) + lịch sử khoá sổ — Quản trị & Kế toán, chỉ đọc (duyệt vòng 1 C6). */
+function reportNhatKy(u, req) {
+  var ls = readRO('LichSuKhoaSo').rows.map(function (e) { var x = strip(e); delete x.requestId; delete x.bam; return x; }).reverse();
+  var lg = readTail('NhatKy', 300).rows.map(function (l) { var x = strip(l); delete x.requestId; return x; }).reverse();
+  return { khoaSo: ls, logs: lg };
+}
 /** Biên bản khoá sổ tại ngày khoá d: lần khoá, số dư chốt theo TK, phiếu đảo trong kỳ. */
 function reportKhoaSo(u, req) {
   var d = String(req.ngay || ''); if (!QValidate.isoDate(d)) return { ok: false, code: 'VALIDATION', error: 'Ngày khoá không hợp lệ' };
@@ -107,7 +113,7 @@ function reportKhoaSo(u, req) {
   var tkOf = QAcc.tkMap(readRO('HangHoa').rows, readRO('NhomHang').rows, readRO('MauSanPham').rows), T = {};
   QAcc.TKS.concat(['154']).forEach(function (k) { T[k] = { tk: k, ten: QAcc.TK_TEN[k], soMa: 0, giaTri: 0 }; });
   Object.keys(sn).forEach(function (k) { var r = sn[k];
-    if (r.kho === '*') { var t = T[tkOf(r.maHang)] || (T[tkOf(r.maHang)] = { tk: tkOf(r.maHang), ten: '', soMa: 0, giaTri: 0 }); if (Number(r.soLuong) || Number(r.giaTri)) { t.soMa++; t.giaTri += Number(r.giaTri) || 0; } }
+    if (r.kho === '*') { var k0 = r.tk || tkOf(r.maHang), t = T[k0] || (T[k0] = { tk: k0, ten: '', soMa: 0, giaTri: 0 }); /* TK lưu lúc khoá; số chốt cũ chưa có cột tk: theo TK hiện tại */ if (Number(r.soLuong) || Number(r.giaTri)) { t.soMa++; t.giaTri += Number(r.giaTri) || 0; } }
     else if (r.kho === '154') { T['154'].soMa++; T['154'].giaTri += Number(r.giaTri) || 0; } });
   var by = mapBy(readRO('Phieu').rows, 'soPhieu');
   var dao = readRO('Phieu').rows.filter(function (h) { return h.loai === 'DAO' && h.trangThai === 'HOAN_TAT' && h.ngay <= d && (!prev || h.ngay > prev); })

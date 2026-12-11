@@ -3,7 +3,7 @@ var QPerm=(function(){
   var READ=['auth.me','sync.pull','sync.ver','feedback.add','voucher.get','voucher.list','sx.get','serial.get','report.loi','report.theKho'];   // thẻ kho: chỉ số lượng
   var EDIT=['item.upsert','item.stop','group.upsert','supplier.upsert','price.add','customer.upsert','project.upsert','unit.upsert','voucher.create','lsx.create','lsx.xuatSX','lsx.nhapTP','kcs.add','pxx.issue','install.add','bh.create','bh.update','bh.replace'];
   var ADMIN=['user.upsert','feedback.update','admin.schemaCheck','warehouse.upsert','voucher.reverse','period.lock','stock.rebuild','template.upsert','lsx.chiPhi','lsx.chiPhiHuy','lsx.huy','pxx.cancel','install.void','bh.replaceVoid','period.lockYear','period.reopenYear'];
-  var REPORT=['report.nxt','report.wip','report.bh','report.soChiTiet','report.giaVon','report.khoaSo'];   // báo cáo có tiền: Quản trị + Kế toán (chỉ đọc)
+  var REPORT=['report.nxt','report.wip','report.bh','report.soChiTiet','report.giaVon','report.khoaSo','report.nhatKy'];   // báo cáo có tiền: Quản trị + Kế toán (chỉ đọc)
   var ACT={XEM:READ,NHAP_LIEU:READ.concat(EDIT),KE_TOAN:READ.concat(REPORT),QUAN_TRI:READ.concat(EDIT,ADMIN,REPORT)};
   /* Ai được thấy giá nhập / giá vốn / giá thành / giá trị kho / tổng tiền: Quản trị + Kế toán (đợt 4A). */
   function seesPrice(role){return role==='QUAN_TRI'||role==='KE_TOAN';}
