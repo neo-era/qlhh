@@ -80,7 +80,7 @@ function engineMsg(r) {
 }
 
 // ---------- ghi phiếu (dùng chung tạo & đảo) ----------
-var CT_COL = QSchema.SHEETS.ChiTietPhieu.cols.indexOf('giaTriKho') + 1, CL_COL = QSchema.SHEETS.ChiTietPhieu.cols.indexOf('chenhLechGV') + 1;
+var CT_COL = QSchema.SHEETS.ChiTietPhieu.cols.indexOf('giaTriKho') + 1, CL_COL = QSchema.SHEETS.ChiTietPhieu.cols.indexOf('chenhLechGV') + 1, TT_COL = QSchema.SHEETS.Phieu.cols.indexOf('tongTien') + 1;
 function appendBlock(n, objs) {
   if (!objs.length) return;
   var s = sheet(n), cols = QSchema.SHEETS[n].cols;
@@ -90,32 +90,49 @@ function appendBlock(n, objs) {
 }
 function applySerials(changes, so) {
   if (!changes.length) return;
-  var t = nowIso(), s = sheet('Serial'), cols = QSchema.SHEETS.Serial.cols, cur = mapBy(readTable('Serial').rows, 'key'), add = [];
+  var t = nowIso(), cur = mapBy(readTable('Serial').rows, 'key'), add = [], upd = [];
   appendBlock('LichSuSerial', changes.map(function (c) { return { soPhieu: so, key: c.key, maHang: c.maHang, from: c.from || '', to: c.to, khoTu: c.khoTu || '', khoDen: c.kho || '', thoiGian: t }; }));
   changes.forEach(function (c) {
     var rec = { key: c.key, hang: c.hang, serial: c.serial, maHang: c.maHang, trangThai: c.to, kho: c.kho || '', capNhat: t };
-    if (cur[c.key]) s.getRange(cur[c.key]._row, 1, 1, cols.length).setValues([QSchema.toRow('Serial', rec)]); else add.push(rec);
+    if (cur[c.key]) { rec._row = cur[c.key]._row; upd.push(rec); } else add.push(rec);
   });
+  putMany('Serial', upd);   // đợt 4A: ghi theo khối thay cho 1 lệnh mỗi serial
   appendBlock('Serial', add); dirty('Serial');
 }
 function applyChanges(changes, rowOf, mas) {
-  var s = sheet('ChiTietPhieu'), n = 0, want = mapBy(mas.map(function (m) { return { m: m }; }), 'm'), sos = {};
-  changes.forEach(function (c) { if (!want[c.maHang]) return; var row = rowOf[c.soPhieu + '#' + c.dong]; if (row) { s.getRange(row, CT_COL, 1, 1).setValues([[c.new]]); s.getRange(row, CL_COL, 1, 1).setValues([[c.adj || '']]); n++; sos[c.soPhieu] = 1; } });
-  if (n) { dirty('ChiTietPhieu'); refreshTotals(Object.keys(sos)); }   // tổng tiền đầu phiếu theo giá vốn mới
+  var n = 0, want = mapBy(mas.map(function (m) { return { m: m }; }), 'm'), sos = {}, gt = {}, cl = {};
+  changes.forEach(function (c) { if (!want[c.maHang]) return; var row = rowOf[c.soPhieu + '#' + c.dong]; if (row) { gt[row] = c.new; cl[row] = c.adj || ''; n++; sos[c.soPhieu] = 1; } });
+  if (n) { patchCol('ChiTietPhieu', CT_COL, gt, 'giaTriKho'); patchCol('ChiTietPhieu', CL_COL, cl, 'chenhLechGV'); refreshTotals(Object.keys(sos)); }   // tổng tiền đầu phiếu theo giá vốn mới
   return n;
+}
+/** Ghi 1 cột cho nhiều dòng theo khối (đợt 4A — trước đây 1 lệnh setValues mỗi ô): gom các dòng gần nhau (cách ≤ 200 dòng) thành 1 khối,
+ *  đọc cột hiện tại của khối rồi thay các ô cần đổi → mỗi khối 1 lần đọc + 1 lần ghi, ô không đổi giữ nguyên giá trị đang có trên sheet. */
+function patchCol(n, col, byRow, field) {   // field: cập nhật luôn bảng trong bộ nhớ của lệnh (khỏi đọc lại cả sheet; chỉ cho bảng KHÔNG có bộ đệm giữa các lệnh)
+  var rows = Object.keys(byRow).map(Number).sort(function (a, b) { return a - b; }); if (!rows.length) return;
+  var s = sheet(n), i = 0;
+  while (i < rows.length) {
+    var lo = rows[i], hi = lo; while (i + 1 < rows.length && rows[i + 1] - hi <= 200) hi = rows[++i]; i++;
+    var r = s.getRange(lo, col, hi - lo + 1, 1), v = r.getValues();
+    for (var k = lo; k <= hi; k++) if (k in byRow) v[k - lo][0] = byRow[k] === undefined || byRow[k] === null ? '' : byRow[k];
+    r.setValues(v);
+  }
+  if (field && !cachedT(n)) { WROTE = true; Object.keys(MEMO).forEach(function (k) { if (k.indexOf(n + '#') === 0) delete MEMO[k]; });
+    if (MEMO[n]) MEMO[n].rows.forEach(function (o) { if (o._row in byRow) o[field] = byRow[o._row] === null || byRow[o._row] === undefined ? '' : byRow[o._row]; }); }
+  else dirty(n);
+  mark('patch ' + n);
 }
 /** Tổng tiền đầu phiếu = Σ thành tiền (phiếu có đơn giá) hoặc Σ (giá trị kho + chênh lệch GV) — tính lại sau khi giá vốn dòng đổi. sos=null → mọi phiếu. */
 function refreshTotals(sos) {
   var want = sos ? mapBy(sos.map(function (x) { return { s: x }; }), 's') : null; if (want && !sos.length) return 0;
-  var sum = {}, ps = sheet('Phieu'), cols = QSchema.SHEETS.Phieu.cols, n = 0;
-  readTable('ChiTietPhieu').rows.forEach(function (l) { if (want && !want[l.soPhieu]) return; (sum[l.soPhieu] = sum[l.soPhieu] || []).push(l); });
-  readTable('Phieu').rows.forEach(function (h) {
+  var sum = {}, n = 0, tt = {};
+  readRO('ChiTietPhieu').rows.forEach(function (l) { if (want && !want[l.soPhieu]) return; (sum[l.soPhieu] = sum[l.soPhieu] || []).push(l); });
+  readRO('Phieu').rows.forEach(function (h) {
     if (want && !want[h.soPhieu]) return; var L = sum[h.soPhieu]; if (!L || h.trangThai !== 'HOAN_TAT') return;   // đầu phiếu bỏ số giữ tổng 0
     var priced = QStock.TYPES[h.loai] && QStock.TYPES[h.loai].cost === 'PRICE';
     var t = L.reduce(function (a, l) { return a + (priced ? Number(l.thanhTien) || 0 : (Number(l.giaTriKho) || 0) + (Number(l.chenhLechGV) || 0)); }, 0);
-    if (t !== Number(h.tongTien)) { var x = strip(h); x.tongTien = t; ps.getRange(h._row, 1, 1, cols.length).setValues([QSchema.toRow('Phieu', x)]); n++; }
+    if (t !== Number(h.tongTien)) { tt[h._row] = t; n++; }
   });
-  if (n) dirty('Phieu');
+  if (n) patchCol('Phieu', TT_COL, tt, 'tongTien');
   return n;
 }
 function updateCost(ton, mas) {

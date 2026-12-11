@@ -28,9 +28,13 @@ function putMany(n, objs) {
   if (!objs.length) return; if (objs.length === 1) return putRow(n, strip(objs[0]), objs[0]._row);
   guardTable(n);
   var cur = readTable(n).rows, byRow = {}; cur.forEach(function (r) { byRow[r._row] = r; }); objs.forEach(function (o) { byRow[o._row] = o; });
-  var lo = Math.min.apply(null, objs.map(function (o) { return o._row; })), hi = Math.max.apply(null, objs.map(function (o) { return o._row; })), vals = [], cols = QSchema.SHEETS[n].cols;
-  for (var r = lo; r <= hi; r++) vals.push(byRow[r] ? QSchema.toRow(n, strip(byRow[r])) : cols.map(function () { return ''; }));
-  sheet(n).getRange(lo, 1, vals.length, cols.length).setValues(vals); dirty(n); mark('putMany ' + n);
+  var rows = objs.map(function (o) { return o._row; }).sort(function (a, b) { return a - b; }), cols = QSchema.SHEETS[n].cols, sh = sheet(n), i = 0;
+  while (i < rows.length) {   // đợt 4A: gom các dòng gần nhau (cách ≤ 20 dòng) thành khối — không ghi lại cả vùng dài giữa 2 dòng xa nhau
+    var lo = rows[i], hi = lo, vals = []; while (i + 1 < rows.length && rows[i + 1] - hi <= 20) hi = rows[++i]; i++;
+    for (var r = lo; r <= hi; r++) vals.push(byRow[r] ? QSchema.toRow(n, strip(byRow[r])) : cols.map(function () { return ''; }));
+    sh.getRange(lo, 1, vals.length, cols.length).setValues(vals);
+  }
+  dirty(n); mark('putMany ' + n);
 }
 /** Phiếu còn hiệu lực của lệnh (HOÀN TẤT, chưa đảo) kèm dòng. */
 function lsxVouchers(so) {
